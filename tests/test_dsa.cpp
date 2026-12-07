@@ -257,7 +257,7 @@ void test_call_tree() {
         tree.add_call(parse_n, "deep_checksum_leaf", 0x401160, false, "deep leaf");
         tree.add_call(proc_n, "privileged_target", 0x401190, true, "hijacked RIP");
 
-        assert(tree.node_count() == 7);
+        assert(tree.node_count() == 8);
 
         // Pre-order DFS lookup of deep leaf and hijacked node.
         CallNode* deep_leaf = tree.find_function("deep_checksum_leaf");
