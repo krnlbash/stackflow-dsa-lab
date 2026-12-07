@@ -1,0 +1,32 @@
+name: Build and Test StackFlow DSA Lab
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++ make binutils
+
+      - name: Build binaries
+        run: make all
+
+      - name: Run DSA unit tests
+        run: make test
+
+      - name: Verify ELF mitigations
+        run: make check-mitigations
+
+      - name: Run non-interactive lab smoke test
+        run: printf "1\n0\n" | setarch $(uname -m) -R ./bin/dsa_lab
