@@ -1,0 +1,54 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+using namespace std;
+
+namespace stackflow {
+
+constexpr uint32_t kDefaultCanaryMagic = 0xCAFEBABEU;
+
+struct FrameSnapshot {
+    int test_id = 0;
+    string target_name;
+    size_t input_length = 0;
+    uintptr_t buffer_addr = 0;
+    uintptr_t flag_addr = 0;
+    uintptr_t canary_addr = 0;
+    uint32_t auth_flag_val = 0;
+    uint32_t canary_val = kDefaultCanaryMagic;
+    int exit_code = 0;
+    int crash_signal = 0;
+    vector<uint8_t> raw_frame_bytes;
+    string status;
+
+    bool is_corrupted() const {
+        return auth_flag_val != 0U ||
+               canary_val != kDefaultCanaryMagic ||
+               crash_signal != 0 ||
+               status == "AUTH_BYPASSED" ||
+               status == "CANARY_CORRUPTED" ||
+               status == "OVERFLOW_CORRUPTED" ||
+               status == "CRASHED_SIGNAL";
+    }
+};
+
+struct TestPayload {
+    int id = 0;
+    string label;
+    string data;
+    bool is_hex_mode = false;
+};
+
+struct InstructionEvent {
+    int step_num = 0;
+    string mnemonic;
+    uintptr_t address = 0;
+    string detail;
+    bool is_hijacked = false;
+};
+
+}  // namespace stackflow

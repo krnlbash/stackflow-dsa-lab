@@ -1,0 +1,18 @@
+# Build artifacts
+bin/
+*.o
+*.out
+*.a
+*.so
+
+# Core dumps & debugger state
+core
+core.*
+vgcore.*
+.gdb_history
+
+# IDE & OS metadata
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
