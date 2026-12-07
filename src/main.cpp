@@ -275,6 +275,7 @@ void print_menu() {
          << "  [3] Interactive Snapshot History Browser (Doubly-Linked List cursor)\n"
          << "  [4] Module 2: Control-Flow Hijacking ret2win (CallStack + ExecQueue + CallTree)\n"
          << "  [5] View Live DSA Complexity & Operations Telemetry Table\n"
+         << "  [6] Pure DSA Operations & Pointer Trace (No Child Binaries)\n"
          << "  [0] Exit\n"
          << "Select option> ";
 }
@@ -310,8 +311,10 @@ int main() {
             run_module_2(state);
         } else if (choice == "5") {
             Visualizer::render_dsa_telemetry(collect_stats(state));
+        } else if (choice == "6") {
+            Visualizer::run_pure_dsa_walkthrough();
         } else {
-            cout << "Invalid option. Enter 0-5.\n";
+            cout << "Invalid option. Enter 0-6.\n";
         }
     }
 

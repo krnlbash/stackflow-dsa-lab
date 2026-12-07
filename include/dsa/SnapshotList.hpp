@@ -15,6 +15,8 @@ struct SnapshotNode {
     explicit SnapshotNode(const FrameSnapshot& snap) : data(snap) {}
 };
 
+// Doubly-linked list of FrameSnapshot nodes with non-copyable RAII ownership
+// (= delete copy constructor and copy assignment operator + explicit destructor).
 class SnapshotList {
 public:
     SnapshotList() = default;

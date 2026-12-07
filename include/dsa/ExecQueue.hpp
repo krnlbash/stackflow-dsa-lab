@@ -18,6 +18,7 @@ public:
     void enqueue(const T& item);
     bool dequeue(T& out_item);
     const T* front() const;
+    const T* rear() const;
 
     bool empty() const noexcept { return front_ == nullptr; }
     size_t size() const noexcept { return size_; }

@@ -10,6 +10,10 @@ using namespace std;
 
 namespace stackflow {
 
+// Fixed-capacity contiguous array wrapper.
+// O(1) spatial bounds protection is enforced by the checked interface
+// (write_checked() / at_checked()), while write_unchecked() and raw_ptr()
+// are intentionally exposed to simulate raw, unchecked C-style array indexing.
 template <typename T, size_t N>
 class FixedArray {
 public:

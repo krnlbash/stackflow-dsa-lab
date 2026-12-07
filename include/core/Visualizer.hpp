@@ -37,6 +37,7 @@ public:
     static void render_call_tree(const CallTree& tree);
     static void render_instruction_trace(ExecQueue<InstructionEvent>& trace_queue);
     static void render_dsa_telemetry(const DsaTelemetryStats& stats);
+    static void run_pure_dsa_walkthrough();
 };
 
 }  // namespace stackflow

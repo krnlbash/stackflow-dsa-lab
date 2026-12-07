@@ -49,6 +49,11 @@ const T* ExecQueue<T>::front() const {
 }
 
 template <typename T>
+const T* ExecQueue<T>::rear() const {
+    return rear_ != nullptr ? &rear_->data : nullptr;
+}
+
+template <typename T>
 void ExecQueue<T>::clear() {
     QueueNode* cur = front_;
     while (cur != nullptr) {

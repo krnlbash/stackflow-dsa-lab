@@ -18,17 +18,17 @@ Author: **Muhammad Abdullah Maaz** ([@krnlbash](https://github.com/krnlbash))
 
 ```mermaid
 flowchart LR
-    Q["ExecQueue&lt;TestPayload&gt; (FIFO)"] --> H["POSIX Harness (fork + pipe + execv)"]
+    Q["ExecQueue of TestPayload (FIFO)"] --> H["POSIX Harness (fork + pipe + execv)"]
     H -->|"Unchecked strcpy (-fno-stack-protector)"| V["bin/vuln_stack (ELF)"]
     H -->|"FixedArray + SSP + FORTIFY (-fPIE)"| F["bin/fixed_stack (ELF)"]
-    H -->|"Probe &amp; memcpy (-no-pie)"| R["bin/ret2win_lab (ELF)"]
-    V -->|"stdout KEY=VALUE + waitpid(SIGSEGV)"| P["Telemetry Parser"]
-    F -->|"stdout KEY=VALUE + exit(0/2)"| P
-    R -->|"stdout EVENT + _exit(0)"| P
+    H -->|"Probe and memcpy (-no-pie)"| R["bin/ret2win_lab (ELF)"]
+    V -->|"stdout KEY=VALUE + waitpid SIGSEGV"| P["Telemetry Parser"]
+    F -->|"stdout KEY=VALUE + exit 0 or 2"| P
+    R -->|"stdout EVENT + _exit 0"| P
     P --> SL["SnapshotList (Doubly Linked List)"]
     P --> CS["CallStack (LIFO Frames)"]
     P --> CT["CallTree (N-ary DFS Graph)"]
-    SL --> VIZ["ASCII Memory &amp; Telemetry Visualizer"]
+    SL --> VIZ["ASCII Memory and Telemetry Visualizer"]
     CS --> VIZ
     CT --> VIZ
 ```
@@ -65,9 +65,9 @@ In `targets/ret2win_lab.cpp`, `--probe` measures `RIP_OFFSET = (RBP + 8) - &pack
 ```mermaid
 graph TD
     START["_start (ELF Entry)"] --> MAIN["main()"]
-    MAIN -->|"CALL process_packet"| PROC["process_packet(packet_buf[32])"]
-    PROC -->|"Normal RET (intact saved RIP)"| RESUME["main() [resume normal execution]"]
-    PROC -.->|"Hijacked RET (saved RIP overwritten via memcpy)"| WIN["privileged_target() [force_align_arg_pointer]"]
+    MAIN -->|"CALL process_packet"| PROC["process_packet (32-byte packet_buf)"]
+    PROC -->|"Normal RET (intact saved RIP)"| RESUME["main() (resume normal execution)"]
+    PROC -.->|"Hijacked RET (saved RIP overwritten via memcpy)"| WIN["privileged_target() (force_align_arg_pointer)"]
     WIN -->|"fflush + _exit(0)"| DONE["EVENT=HIJACKED_TO_PRIVILEGED_TARGET"]
 ```
 
@@ -79,9 +79,9 @@ All five data structures are implemented from scratch in C++17 (no `std::stack`,
 
 | # | Data Structure | Implementation Details | Security Lab Role | Time Complexity | Space | Source Files |
 |---|---|---|---|---|---|---|
-| 1 | `FixedArray<T, N>` | Contiguous `T data_[N]` with `bounds_checks_` counter | Bounds-checked stack buffer rejecting `index >= N` | `O(1)` write/at, `O(N)` dump | `O(N)` | [FixedArray.hpp](include/dsa/FixedArray.hpp) |
+| 1 | `FixedArray<T, N>` | Contiguous `T data_[N]`: `O(1)` bounds protection via `write_checked()` / `at_checked()`, while `write_unchecked()` / `raw_ptr()` simulate raw C-style indexing | Bounds-checked stack buffer rejecting `index >= N` | `O(1)` write/at, `O(N)` dump | `O(N)` | [FixedArray.hpp](include/dsa/FixedArray.hpp) |
 | 2 | `CallStack` | Custom LIFO singly-linked `CallStackNode`s | Models `RBP`, `saved_rbp`, `saved_rip`, and linear smash | `O(1)` push/pop/peek | `O(d)` | [CallStack.hpp](include/dsa/CallStack.hpp), [CallStack.cpp](src/dsa/CallStack.cpp) |
-| 3 | `SnapshotList` | Custom doubly-linked `SnapshotNode`s + Rule-of-Three | Bidirectional frame history & first-corruption scan | `O(1)` append/step, `O(n)` scan | `O(n)` | [SnapshotList.hpp](include/dsa/SnapshotList.hpp), [SnapshotList.cpp](src/dsa/SnapshotList.cpp) |
+| 3 | `SnapshotList` | Custom doubly-linked `SnapshotNode`s + non-copyable RAII ownership (`= delete` copy ops + explicit destructor) | Bidirectional frame history & first-corruption scan | `O(1)` append/step, `O(n)` scan | `O(n)` | [SnapshotList.hpp](include/dsa/SnapshotList.hpp), [SnapshotList.cpp](src/dsa/SnapshotList.cpp) |
 | 4 | `ExecQueue<T>` | Custom template FIFO `QueueNode`s (`front_`/`rear_`) | Payload dispatch & CPU instruction replay queue | `O(1)` enqueue/dequeue | `O(n)` | [ExecQueue.hpp](include/dsa/ExecQueue.hpp), [ExecQueue.cpp](src/dsa/ExecQueue.cpp) |
 | 5 | `CallTree` | Custom N-ary `CallNode` tree + recursive post-order cleanup | Pre-order DFS lookup & box-drawn call-graph rendering | `O(V)` DFS find/render | `O(V)` | [CallTree.hpp](include/dsa/CallTree.hpp), [CallTree.cpp](src/dsa/CallTree.cpp) |
 
@@ -125,8 +125,9 @@ gdb -q ./bin/ret2win_lab
 ---
 
 ## Documentation
+- [docs/DSA_DESIGN.md](docs/DSA_DESIGN.md) — Instructor-facing DSA rationale, viva-ready pseudocode, Big-O derivations, and edge-case test matrix.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — System V AMD64 stack frames, `__attribute__((force_align_arg_pointer))`, and POSIX isolation internals.
-- [docs/VIVA_GUIDE.md](docs/VIVA_GUIDE.md) — 4-person projector demo script and 10 technical instructor viva Q&As.
+- [docs/VIVA_GUIDE.md](docs/VIVA_GUIDE.md) — 4-person projector demo script (starting with `make test` and Option 6) and 10 technical instructor viva Q&As.
 
 ---
 
