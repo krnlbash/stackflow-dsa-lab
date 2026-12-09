@@ -15,12 +15,14 @@ void SnapshotList::append(const FrameSnapshot& snap) {
         head_ = node;
         tail_ = node;
         cursor_ = node;
+        cursor_index_ = 1;
     } else {
         node->prev = tail_;
         tail_->next = node;
         tail_ = node;
         if (cursor_ == nullptr) {
             cursor_ = head_;
+            cursor_index_ = 1;
         }
     }
     ++size_;
@@ -28,6 +30,7 @@ void SnapshotList::append(const FrameSnapshot& snap) {
 
 void SnapshotList::reset_cursor() {
     cursor_ = head_;
+    cursor_index_ = (head_ != nullptr) ? 1 : 0;
 }
 
 // O(1) forward cursor step along next pointer.
@@ -36,6 +39,7 @@ bool SnapshotList::step_forward() {
         return false;
     }
     cursor_ = cursor_->next;
+    ++cursor_index_;
     ++traversal_ops_;
     return true;
 }
@@ -46,6 +50,7 @@ bool SnapshotList::step_backward() {
         return false;
     }
     cursor_ = cursor_->prev;
+    --cursor_index_;
     ++traversal_ops_;
     return true;
 }
@@ -56,27 +61,23 @@ const FrameSnapshot* SnapshotList::current() const {
 
 // O(n) linear scan from head_ to locate first corrupted stack frame.
 const FrameSnapshot* SnapshotList::find_first_corruption() {
+    size_t idx = 1;
     SnapshotNode* cur = head_;
     while (cur != nullptr) {
         ++traversal_ops_;
         if (cur->data.is_corrupted()) {
             cursor_ = cur;
+            cursor_index_ = idx;
             return &cur->data;
         }
         cur = cur->next;
+        ++idx;
     }
     return nullptr;
 }
 
 size_t SnapshotList::cursor_index() const {
-    if (cursor_ == nullptr) {
-        return 0;
-    }
-    size_t idx = 1;
-    for (const SnapshotNode* cur = head_; cur != nullptr && cur != cursor_; cur = cur->next) {
-        ++idx;
-    }
-    return idx;
+    return cursor_index_;
 }
 
 void SnapshotList::clear() {
@@ -90,6 +91,7 @@ void SnapshotList::clear() {
     tail_ = nullptr;
     cursor_ = nullptr;
     size_ = 0;
+    cursor_index_ = 0;
 }
 
 }  // namespace stackflow

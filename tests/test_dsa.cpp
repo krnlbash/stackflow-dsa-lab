@@ -5,6 +5,10 @@
 #include "dsa/FixedArray.hpp"
 #include "dsa/SnapshotList.hpp"
 
+// Ensure assert() is never compiled out, even when the build passes -DNDEBUG.
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include <cassert>
 #include <cstdint>
 #include <iostream>

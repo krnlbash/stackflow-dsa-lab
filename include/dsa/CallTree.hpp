@@ -6,22 +6,20 @@
 #include <utility>
 #include <vector>
 
-using namespace std;
-
 namespace stackflow {
 
 struct CallNode {
-    string func_name;
+    std::string func_name;
     uintptr_t address = 0;
     bool is_hijacked_edge = false;
-    string edge_note;
-    vector<CallNode*> children;
+    std::string edge_note;
+    std::vector<CallNode*> children;
 
-    CallNode(string name, uintptr_t addr, bool hijacked, string note)
-        : func_name(move(name)),
+    CallNode(std::string name, uintptr_t addr, bool hijacked, std::string note)
+        : func_name(std::move(name)),
           address(addr),
           is_hijacked_edge(hijacked),
-          edge_note(move(note)) {}
+          edge_note(std::move(note)) {}
 };
 
 class CallTree {
@@ -32,18 +30,20 @@ public:
     CallTree(const CallTree&) = delete;
     CallTree& operator=(const CallTree&) = delete;
 
-    CallNode* set_root(const string& func_name,
+    CallNode* set_root(const std::string& func_name,
                        uintptr_t address,
-                       const string& edge_note = "");
+                       const std::string& edge_note = "");
 
+    // Returns nullptr if parent is nullptr and a root already exists;
+    // callers must always pass an explicit parent in that case.
     CallNode* add_call(CallNode* parent,
-                       const string& func_name,
+                       const std::string& func_name,
                        uintptr_t address,
                        bool is_hijacked_edge = false,
-                       const string& edge_note = "");
+                       const std::string& edge_note = "");
 
-    CallNode* find_function(const string& func_name) const;
-    string render_ascii() const;
+    CallNode* find_function(const std::string& func_name) const;
+    std::string render_ascii() const;
 
     const CallNode* root() const noexcept { return root_; }
     size_t node_count() const noexcept { return node_count_; }
@@ -53,12 +53,12 @@ public:
 
 private:
     void delete_subtree(CallNode* node);
-    CallNode* dfs_find(CallNode* node, const string& func_name) const;
+    CallNode* dfs_find(CallNode* node, const std::string& func_name) const;
     void dfs_render(const CallNode* node,
-                    const string& prefix,
+                    const std::string& prefix,
                     bool is_last,
                     bool is_root,
-                    string& out) const;
+                    std::string& out) const;
 
     CallNode* root_ = nullptr;
     size_t node_count_ = 0;

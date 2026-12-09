@@ -5,15 +5,13 @@
 #include <string>
 #include <vector>
 
-using namespace std;
-
 namespace stackflow {
 
 constexpr uint32_t kDefaultCanaryMagic = 0xCAFEBABEU;
 
 struct FrameSnapshot {
     int test_id = 0;
-    string target_name;
+    std::string target_name;
     size_t input_length = 0;
     uintptr_t buffer_addr = 0;
     uintptr_t flag_addr = 0;
@@ -22,8 +20,8 @@ struct FrameSnapshot {
     uint32_t canary_val = kDefaultCanaryMagic;
     int exit_code = 0;
     int crash_signal = 0;
-    vector<uint8_t> raw_frame_bytes;
-    string status;
+    std::vector<uint8_t> raw_frame_bytes;
+    std::string status;
 
     bool is_corrupted() const {
         return auth_flag_val != 0U ||
@@ -38,16 +36,16 @@ struct FrameSnapshot {
 
 struct TestPayload {
     int id = 0;
-    string label;
-    string data;
+    std::string label;
+    std::string data;
     bool is_hex_mode = false;
 };
 
 struct InstructionEvent {
     int step_num = 0;
-    string mnemonic;
+    std::string mnemonic;
     uintptr_t address = 0;
-    string detail;
+    std::string detail;
     bool is_hijacked = false;
 };
 

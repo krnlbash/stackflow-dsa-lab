@@ -5,12 +5,10 @@
 #include <string>
 #include <vector>
 
-using namespace std;
-
 namespace stackflow {
 
 struct StackFrame {
-    string function_name;
+    std::string function_name;
     uintptr_t rbp_address = 0;
     uintptr_t saved_rbp = 0;
     uintptr_t saved_rip = 0;
@@ -43,7 +41,7 @@ public:
     size_t pop_count() const noexcept { return pop_count_; }
 
     void clear();
-    vector<StackFrame> snapshot_top_to_bottom() const;
+    std::vector<StackFrame> snapshot_top_to_bottom() const;
 
 private:
     struct CallStackNode {

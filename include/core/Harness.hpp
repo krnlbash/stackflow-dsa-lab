@@ -6,13 +6,11 @@
 #include <string>
 #include <vector>
 
-using namespace std;
-
 namespace stackflow {
 
 struct ProcessResult {
-    string stdout_text;
-    string stderr_text;
+    std::string stdout_text;
+    std::string stderr_text;
     int exit_code = 0;
     int crash_signal = 0;
     bool launched = false;
@@ -35,26 +33,26 @@ struct Ret2WinResult {
     int exit_code = 0;
     int crash_signal = 0;
     size_t input_length = 0;
-    string raw_output;
+    std::string raw_output;
 };
 
 class Harness {
 public:
-    static ProcessResult run_binary(const string& binary_path,
-                                    const vector<string>& args);
+    static ProcessResult run_binary(const std::string& binary_path,
+                                    const std::vector<std::string>& args);
 
-    static FrameSnapshot execute_stack_test(const string& binary_path,
-                                            const string& target_name,
+    static FrameSnapshot execute_stack_test(const std::string& binary_path,
+                                            const std::string& target_name,
                                             const TestPayload& payload);
 
-    static Ret2WinProbe probe_ret2win(const string& binary_path);
+    static Ret2WinProbe probe_ret2win(const std::string& binary_path);
 
-    static Ret2WinResult run_ret2win_payload(const string& binary_path,
-                                             const string& hex_payload);
+    static Ret2WinResult run_ret2win_payload(const std::string& binary_path,
+                                             const std::string& hex_payload);
 
-    static string build_ret2win_hex_payload(size_t rip_offset,
-                                            uintptr_t target_addr,
-                                            uint8_t pad_byte = 0x41U);
+    static std::string build_ret2win_hex_payload(size_t rip_offset,
+                                                 uintptr_t target_addr,
+                                                 uint8_t pad_byte = 0x41U);
 };
 
 }  // namespace stackflow

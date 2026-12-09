@@ -9,8 +9,6 @@
 #include <cstddef>
 #include <string>
 
-using namespace std;
-
 namespace stackflow {
 
 struct DsaTelemetryStats {

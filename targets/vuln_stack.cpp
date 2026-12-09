@@ -9,6 +9,8 @@ using namespace std;
 
 namespace {
 
+// packed prevents compiler padding between buffer[16] and auth_flag, ensuring
+// the memory layout shown in the README and visualizer is accurate on x86_64.
 struct __attribute__((packed)) FrameContext {
     char buffer[16];
     uint32_t auth_flag;

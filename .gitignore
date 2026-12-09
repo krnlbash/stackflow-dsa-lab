@@ -6,7 +6,7 @@ bin/
 *.so
 
 # Core dumps & debugger state
-core
+/core
 core.*
 vgcore.*
 .gdb_history

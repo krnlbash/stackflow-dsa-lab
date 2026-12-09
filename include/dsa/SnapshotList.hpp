@@ -3,8 +3,6 @@
 #include "common.hpp"
 #include <cstddef>
 
-using namespace std;
-
 namespace stackflow {
 
 struct SnapshotNode {
@@ -46,6 +44,7 @@ private:
     SnapshotNode* tail_ = nullptr;
     SnapshotNode* cursor_ = nullptr;
     size_t size_ = 0;
+    size_t cursor_index_ = 0;
     mutable size_t traversal_ops_ = 0;
 };
 

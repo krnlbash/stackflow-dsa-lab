@@ -7,6 +7,7 @@
 #include <cstring>
 #include <iomanip>
 #include <sstream>
+#include <poll.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -160,10 +161,35 @@ ProcessResult Harness::run_binary(const string& binary_path,
     ::close(stderr_pipe[1]);
 
     result.launched = true;
-    result.stdout_text = read_fd_all(stdout_pipe[0]);
-    result.stderr_text = read_fd_all(stderr_pipe[0]);
-    ::close(stdout_pipe[0]);
-    ::close(stderr_pipe[0]);
+
+    // Drain both pipes concurrently with poll() to prevent deadlock if either
+    // pipe buffer (~64 KB) fills before the child exits.
+    {
+        struct pollfd fds[2] = {
+            {stdout_pipe[0], POLLIN, 0},
+            {stderr_pipe[0], POLLIN, 0}
+        };
+        while (fds[0].fd != -1 || fds[1].fd != -1) {
+            const int ready = ::poll(fds, 2, -1);
+            if (ready < 0) {
+                if (errno == EINTR) { continue; }
+                break;
+            }
+            for (int i = 0; i < 2; ++i) {
+                if (fds[i].fd == -1) { continue; }
+                if (!(fds[i].revents & (POLLIN | POLLHUP | POLLERR))) { continue; }
+                char buf[4096];
+                const ssize_t n = ::read(fds[i].fd, buf, sizeof(buf));
+                if (n > 0) {
+                    (i == 0 ? result.stdout_text : result.stderr_text)
+                        .append(buf, static_cast<size_t>(n));
+                } else {
+                    ::close(fds[i].fd);
+                    fds[i].fd = -1;
+                }
+            }
+        }
+    }
 
     int wait_status = 0;
     while (::waitpid(pid, &wait_status, 0) < 0) {
@@ -290,10 +316,6 @@ Ret2WinResult Harness::run_ret2win_payload(const string& binary_path,
             res.returned_normally = true;
         }
     }
-    if (proc.stdout_text.find("EVENT=HIJACKED_TO_PRIVILEGED_TARGET") != string::npos) {
-        res.hijacked = true;
-    }
-
     return res;
 }
 

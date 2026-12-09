@@ -20,7 +20,8 @@ TEST_SRCS = tests/test_dsa.cpp $(DSA_SRCS)
 TARGETS = $(BIN_DIR)/dsa_lab \
           $(BIN_DIR)/vuln_stack \
           $(BIN_DIR)/fixed_stack \
-          $(BIN_DIR)/ret2win_lab
+          $(BIN_DIR)/ret2win_lab \
+          $(BIN_DIR)/test_dsa
 
 .PHONY: all test check-mitigations clean
 

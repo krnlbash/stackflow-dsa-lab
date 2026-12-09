@@ -29,7 +29,7 @@ CallNode* CallTree::add_call(CallNode* parent,
         if (root_ == nullptr) {
             return set_root(func_name, address, edge_note);
         }
-        parent = root_;
+        return nullptr;  // caller must supply an explicit parent when root exists
     }
     CallNode* child = new CallNode(func_name, address, is_hijacked_edge, edge_note);
     parent->children.push_back(child);

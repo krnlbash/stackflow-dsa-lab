@@ -6,8 +6,6 @@
 #include <stdexcept>
 #include <vector>
 
-using namespace std;
-
 namespace stackflow {
 
 // Fixed-capacity contiguous array wrapper.
@@ -39,7 +37,7 @@ public:
     const T& at_checked(size_t index) const {
         ++bounds_checks_;
         if (index >= N) {
-            throw out_of_range("FixedArray::at_checked index out of range");
+            throw std::out_of_range("FixedArray::at_checked index out of range");
         }
         return data_[index];
     }
@@ -47,7 +45,7 @@ public:
     T& at_checked(size_t index) {
         ++bounds_checks_;
         if (index >= N) {
-            throw out_of_range("FixedArray::at_checked index out of range");
+            throw std::out_of_range("FixedArray::at_checked index out of range");
         }
         return data_[index];
     }
@@ -66,8 +64,8 @@ public:
     }
 
     // O(N) serialization into raw bytes for stack memory hex dumps.
-    vector<uint8_t> to_bytes() const {
-        vector<uint8_t> out(N * sizeof(T), 0);
+    std::vector<uint8_t> to_bytes() const {
+        std::vector<uint8_t> out(N * sizeof(T), 0);
         if (N > 0) {
             memcpy(out.data(), data_, N * sizeof(T));
         }

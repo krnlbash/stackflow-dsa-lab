@@ -2,8 +2,9 @@
 
 #include <cstddef>
 
-using namespace std;
-
+// NOTE: method bodies are defined in ExecQueue.cpp using explicit template
+// instantiations. To use ExecQueue<T> with a new type, add a corresponding
+// `template class ExecQueue<T>;` line in ExecQueue.cpp.
 namespace stackflow {
 
 template <typename T>
