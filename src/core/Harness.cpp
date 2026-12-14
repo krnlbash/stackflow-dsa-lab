@@ -71,17 +71,6 @@ uint32_t parse_hex_u32(const string& s) {
     }
 }
 
-size_t parse_decimal_size(const string& s) {
-    if (s.empty()) {
-        return 0;
-    }
-    try {
-        return static_cast<size_t>(stoull(s, nullptr, 10));
-    } catch (...) {
-        return 0;
-    }
-}
-
 vector<uint8_t> parse_hex_bytes(const string& hex_str) {
     vector<uint8_t> bytes;
     if (hex_str.size() % 2 != 0) {
@@ -192,6 +181,9 @@ FrameSnapshot Harness::execute_stack_test(const string& binary_path,
     FrameSnapshot snap;
     snap.test_id = payload.id;
     snap.target_name = target_name;
+    // The harness already knows the true input length. We deliberately do NOT
+    // trust the child's reported INPUT_LEN, because a large overflow can
+    // overwrite the child's own length variable before it is printed.
     snap.input_length = payload.data.size();
 
     const ProcessResult proc = run_binary(binary_path, {payload.data});
@@ -213,9 +205,6 @@ FrameSnapshot Harness::execute_stack_test(const string& binary_path,
     }
     if (kv.count("VAL_CANARY")) {
         snap.canary_val = parse_hex_u32(kv.at("VAL_CANARY"));
-    }
-    if (kv.count("INPUT_LEN")) {
-        snap.input_length = parse_decimal_size(kv.at("INPUT_LEN"));
     }
     if (kv.count("RAW_BYTES")) {
         snap.raw_frame_bytes = parse_hex_bytes(kv.at("RAW_BYTES"));
