@@ -1,59 +1,119 @@
-# Classroom Presentation & Viva Guide — StackFlow DSA Lab
+# Presentation & Viva Guide — StackFlow DSA Lab
 
-## Part 1: 4-Person Projector Demo Script (8–10 Minutes)
-
-### Presenter 1 — Unit Tests (`make test`) & Pure DSA Walkthrough (Option 6) (2.5 mins)
-- Run `make all && make test` to show all 5 custom DSA test suites printing `[PASS]` across boundary and empty/underflow edge cases.
-- Launch `setarch $(uname -m) -R ./bin/dsa_lab` and run **Option `[6] Pure DSA Operations & Pointer Trace`** first (zero child processes) to walk through `FixedArray`, `ExecQueue`, `CallStack`, `SnapshotList`, and `CallTree` pointer transitions and Big-O complexities live.
-- Run `make check-mitigations` to show `readelf` verifying `__stack_chk_fail` and `ET_DYN` PIE on `bin/fixed_stack` versus their absence on `bin/vuln_stack` and `bin/ret2win_lab`.
-
-### Presenter 2 — POSIX Isolation & Stack Overflow Comparison (Options 1 / 2) (2.5 mins)
-- Explain why `bin/dsa_lab` uses `fork()`, `pipe()`, `dup2()`, `execv()`, and `waitpid()` instead of running `strcpy`/`memcpy` in-process: a child `SIGSEGV` crashes only the child virtual memory space while the parent lab logs telemetry.
-- Select `[2] Module 1` (or `[1] Full Automated Demo`) and walk through the 5 escalating payloads (`9B`, `15B`, `20B`, `24B`, `72B`):
-  - At `20B`, highlight `auth_flag` changing from `0x00000000` to `0x41414141` (`AUTH_BYPASSED`) in `vuln_stack`.
-  - At `24B`, highlight `canary_guard` changing from `0xcafebabe` to `0x41414141` (`OVERFLOW_CORRUPTED`).
-  - At `72B`, point out `SIGSEGV (11)` in `vuln_stack`, contrasted with `fixed_stack` rejecting index `>= 16` via `FixedArray<char, 16>::write_checked()` (`BLOCKED_BY_BOUNDS_CHECK`, exit code `2`).
-
-### Presenter 3 — Doubly-Linked List (`SnapshotList`) History Browser (Option 3) (2 mins)
-- Select `[3] Interactive Snapshot History Browser`.
-- Demonstrate `O(1)` `next` (`n`) and `prev` (`p`) cursor navigation across recorded `FrameSnapshot` nodes, then press `f` (`find_first_corruption()`) to demonstrate `O(n)` linear scan jumping directly to the first corrupted frame.
-
-### Presenter 4 — `CallStack`, `ExecQueue`, `CallTree` & `ret2win` (Option 4 & 5) (2.5 mins)
-- Select `[4] Module 2: Control-Flow Hijacking ret2win`.
-- Point to the `--probe` output showing `packet_buf[0]`, `RBP`, `orig_RIP`, `privileged_target`, and `RIP_OFFSET`.
-- Show `CallStack` before vs. after `apply_overflow_to_top()`, the FIFO `ExecQueue<InstructionEvent>` CPU replay (`CALL -> MEMCPY -> LEAVE -> RET -> SYSCALL`), and the `CallTree` DFS ASCII graph showing `[HIJACKED EDGE] privileged_target`.
-- Finish with `[5]` to display live runtime operation counts across all 5 custom DSAs.
+This project is a **Data Structures & Algorithms** project. The star of the viva is the **five data structures you built from scratch**; the buffer-overflow demo is the interesting thing you *use them for*. Keep that framing: you are DSA students showing data structures, not exploit developers.
 
 ---
 
-## Part 2: 10 Technical Viva Q&As
+## Part 1 — Demo Script for 3 Presenters (8–10 minutes)
 
-**Q1. Why do buffer writes corrupt variables declared *after* the buffer even though the x86_64 stack grows downward?**  
-Stacks grow downward toward lower addresses when frames are pushed, but arrays and sequential memory writes (`strcpy`, `memcpy`) increment indices upward toward higher addresses (`+0x00 -> +0x10 -> +0x14 -> RBP -> RIP`).
+Run the lab with stable addresses so the numbers don't change between runs:
 
-**Q2. Why did you implement all five DSAs from scratch instead of wrapping `std::stack`, `std::queue`, or `std::list`?**  
-To demonstrate raw pointer node management, non-copyable RAII ownership (`= delete` copy constructor and copy assignment operator + explicit destructor, preventing leaks and double-frees), and instrumentation of exact operation counters (`bounds_checks_`, `push_count_`, `traversal_ops_`, `dfs_visits_`).
+```bash
+make all && make test
+setarch $(uname -m) -R ./bin/dsa_lab
+```
 
-**Q3. How does `FixedArray<T, N>` guarantee `O(1)` protection against buffer overflows?**  
-Every `write_checked(index, value)` checks `index >= N` in constant time before writing to `data_[index]`, returning `false` on out-of-bounds indices instead of touching adjacent stack memory.
+### Presenter 1 — The Data Structures (Option 4) · ~3 min
+- Run `make test` first and point out all five suites print `[PASS]`.
+- In the lab, pick **`[4] Pure Data-Structure Walkthrough`**. It shows all five structures on their own, with no child processes.
+- Walk through each one as it prints:
+  - `FixedArray<char, 8>` — `write_checked(8, ...)` is rejected because `8 >= 8`.
+  - `ExecQueue` — three events enqueued at the rear, dequeued from the front (FIFO).
+  - `CallStack` — push three frames, pop them in reverse order (LIFO).
+  - `SnapshotList` — step forward and backward with the cursor, then scan for the first corrupted frame.
+  - `CallTree` — the ASCII call graph and a DFS lookup of a function by name.
 
-**Q4. Why does `SnapshotList` delete its copy constructor and copy assignment operator?**  
-Each `SnapshotNode` is heap-allocated via `new` and linked with raw `prev`/`next` pointers. A default shallow copy would duplicate pointers and cause a double-free in `~SnapshotList()`. Deleting copy operations enforces unique ownership.
+### Presenter 2 — The Buffer Overflow Demo (Option 2) · ~3 min
+- Pick **`[2] Buffer Overflow & Stack-Protector Comparison`**.
+- Explain that each input is run twice: once against `vuln_stack` (unchecked `strcpy`) and once against `fixed_stack` (our `FixedArray` bounds check).
+- Walk through the five escalating inputs:
+  - **9B / 15B** — fits inside the 16-byte buffer; everything stays `INTACT`.
+  - **20B** — overflows into `auth_flag` (`0x00000000` → `0x41414141`).
+  - **24B** — also overwrites `canary_guard` (`0xCAFEBABE` → `0x41414141`).
+  - **72B** — overwrites the saved return address → `vuln_stack` crashes with `SIGSEGV (11)`.
+  - In every case, `fixed_stack` says `BLOCKED_BY_BOUNDS_CHECK` and exits cleanly (exit code 2).
 
-**Q5. How does `-fstack-protector-strong` protect `bin/fixed_stack` even if a C-level bug occurred?**  
-GCC inserts a random per-process guard word (from TLS `fs:0x28` on `x86_64`) between local arrays and `saved RBP`/`saved RIP`, checking it before `ret` and calling `__stack_chk_fail` if altered.
+### Presenter 3 — History Browser, Mitigations & Telemetry (Options 3 & 5) · ~3 min
+- Pick **`[3] Snapshot History Browser`**. Use `n` / `p` to move the doubly-linked-list cursor forward and back, then `f` to jump to the first corrupted frame (`O(n)` scan).
+- Back out, pick **`[5] Telemetry Table`** to show the live operation counts for all five structures and their Big-O.
+- In a terminal, run `make check-mitigations` to show that `fixed_stack` has a stack canary and `vuln_stack` does not.
 
-**Q6. What does `-D_FORTIFY_SOURCE=2` add on top of `-O2`?**  
-It enables compile-time and runtime length-checked replacements (`__strcpy_chk`, `__memcpy_chk`) for standard C string/memory functions whenever the compiler can determine destination object sizes.
+---
 
-**Q7. Why is `privileged_target()` marked `__attribute__((force_align_arg_pointer))`?**  
-Control-flow hijacking via `RET` can enter `privileged_target()` with an 8-byte-misaligned `RSP`. That attribute forces GCC to align `RSP` to 16 bytes on entry so SSE instructions inside `glibc` `printf()` do not fault.
+## Part 2 — Who Owns What (so everyone can answer anything)
 
-**Q8. Why does `targets/ret2win_lab.cpp` decode hex payloads and use `memcpy` instead of `strcpy`?**  
-64-bit `x86_64` non-PIE text addresses (e.g., `0x0000000000401186`) contain leading `0x00` null bytes. `strcpy` stops at the first `0x00`, whereas `memcpy` copies raw decoded bytes including nulls.
+Each person should be the "owner" of their part, **but** all three should be able to answer the basic DSA questions, because that is what the course is about.
 
-**Q9. How does `Harness::run_binary()` catch `SIGSEGV` without crashing `bin/dsa_lab`?**  
-`fork()` isolates the target in a separate child process space; `waitpid()` inspects `WIFSIGNALED(status)` and `WTERMSIG(status)` to record `SIGSEGV (11)` as structured snapshot telemetry.
+| Presenter | Must be able to explain cold |
+|---|---|
+| 1 | All five data structures: what each is, its Big-O, and why we chose it |
+| 2 | How `strcpy` overflows the buffer; why `vuln_stack` crashes and `fixed_stack` doesn't |
+| 3 | Doubly-linked list traversal; what a stack canary is; what the telemetry counters mean |
 
-**Q10. Why do we pass `setarch $(uname -m) -R` when running live classroom demos?**  
-`setarch -R` disables Linux ASLR for that process tree so stack addresses (`ADDR_BUFFER`, `FRAME_RBP`) remain deterministic and easy for students to compare across runs on the projector.
+---
+
+## Part 3 — Viva Questions & Answers
+
+### Data Structures (the core of the viva)
+
+**Q1. Why did you build the five structures yourself instead of using `std::stack`, `std::queue`, and `std::list`?**
+Because the course is about understanding how these structures work internally — allocating nodes with `new`, linking them with pointers, and freeing them in the destructor. Using the STL would hide exactly the part we are being tested on.
+
+**Q2. Why is `CallStack` push/pop `O(1)`?**
+We keep a single `top_` pointer. Push makes a new node point to the old top and moves `top_`; pop reads `top_`, moves it to `top_->next`, and deletes the old node. Neither one loops, so both are constant time.
+
+**Q3. Why did you use a doubly-linked list for `SnapshotList` instead of a singly-linked list?**
+We need to step **backward** as well as forward through the history. With a singly-linked list, going back one node would mean walking from the head again — `O(n)`. With `prev` pointers, `step_backward()` is `O(1)`.
+
+**Q4. Why does `ExecQueue` keep both a `front_` and a `rear_` pointer?**
+`dequeue` removes from the front and `enqueue` adds at the rear. Keeping a `rear_` pointer means we don't have to walk to the end of the list to add — enqueue stays `O(1)`.
+
+**Q5. What makes `CallTree` an N-ary tree, and how do you search it?**
+Each node holds a `std::vector<CallNode*> children`, so a function can have any number of callees (not just two like a binary tree). We search with a pre-order **DFS**: check the node, then recurse into each child. Worst case it visits every node, so it's `O(V)`.
+
+**Q6. How do you free a tree without leaking memory?**
+In the destructor we call `delete_subtree`, which recursively deletes all of a node's children **first**, then the node itself (post-order). That guarantees we never delete a parent before its children.
+
+**Q7. Why do `SnapshotList` and the others delete their copy constructor and copy assignment?**
+The nodes are raw heap pointers. If the object were copied, both copies would point at the same nodes, and both destructors would `delete` them — a double-free (a crash/undefined behaviour). Deleting the copy operations makes the compiler stop that at compile time.
+
+**Q8. What is the Big-O of `find_first_corruption()` and why?**
+`O(n)`. In the worst case (no corruption, or the corrupted frame is last) it walks every node of the list once from the head.
+
+### The Security Demo
+
+**Q9. In one sentence, why does `vuln_stack` overflow?**
+`strcpy` copies until it hits a `\0` with no length check, so an input longer than the 16-byte buffer keeps writing into the variables stored right after it.
+
+**Q10. The stack grows *downward*, so why does the overflow hit variables placed *after* the buffer?**
+Two different directions. The stack grows downward when functions are *called*, but writing *one array* goes upward: `buffer[0]`, `buffer[1]`, … toward higher addresses. The overflow follows the array, so it runs into `auth_flag` and `canary_guard`, which sit at higher addresses than the buffer.
+
+**Q11. How does `fixed_stack` stop the overflow?**
+It stores the buffer in `FixedArray<char, 16>` and copies with `write_checked(i, c)`, which returns `false` the moment `i >= 16`. That one `O(1)` comparison stops the write before it leaves the buffer.
+
+**Q12. What is a stack canary, and how does `make check-mitigations` show it?**
+A stack canary is a known value the compiler places between local buffers and the saved return address; before returning, the program checks it is unchanged, and aborts if it was overwritten. `make check-mitigations` uses `readelf` to show the `__stack_chk_fail` symbol is present in `fixed_stack` (built with `-fstack-protector-strong`) and absent in `vuln_stack` (built with `-fno-stack-protector`).
+
+**Q13. Why run each test in a separate process with `fork()`?**
+So a crash is contained. The overflow happens in the child process; when the child dies from `SIGSEGV`, the parent (`waitpid`) just records the signal number and carries on. If we ran the overflow in our own process, the first crash would end the whole lab.
+
+**Q14. Why use `setarch $(uname -m) -R` in the demo?**
+It turns off ASLR (address randomisation) for that run, so the printed addresses stay the same each time and are easier to compare on the projector. It is only for a clean demo, not part of the overflow itself.
+
+---
+
+## Part 4 — "Explain this code" prompts
+
+If the examiner points at a file, here is where to look:
+
+| They point at | Say this, then show |
+|---|---|
+| `FixedArray::write_checked` | "One `if (index >= N) return false;` — that's the whole bounds check." [FixedArray.hpp](../include/dsa/FixedArray.hpp) |
+| `CallStack::push_frame` / `pop_frame` | Draw the `top_` pointer moving. [CallStack.cpp](../src/dsa/CallStack.cpp) |
+| `SnapshotList::step_backward` | Point at the `prev` pointer. [SnapshotList.cpp](../src/dsa/SnapshotList.cpp) |
+| `ExecQueue::enqueue` | `front_` / `rear_` pointers; the empty-queue special case. [ExecQueue.cpp](../src/dsa/ExecQueue.cpp) |
+| `CallTree::dfs_find` / `delete_subtree` | Recursion over `children`. [CallTree.cpp](../src/dsa/CallTree.cpp) |
+| `targets/vuln_stack.cpp` | The unchecked `strcpy(ctx.buffer, input)`. [vuln_stack.cpp](../targets/vuln_stack.cpp) |
+| `Harness::run_binary` | `pipe` → `fork` → `execv` in the child, `waitpid` in the parent. [Harness.cpp](../src/core/Harness.cpp) |
+
+**Golden rule:** if you don't know something, say what you *do* know and offer to show the code, rather than inventing detail. Examiners reward honesty and a clear grip on the data structures.

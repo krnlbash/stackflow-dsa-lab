@@ -23,8 +23,8 @@ SOFTWARE.
 ================================================================================
 EDUCATIONAL & DEFENSIVE RESEARCH NOTICE
 ================================================================================
-This repository ("StackFlow DSA Lab") contains intentionally vulnerable
-academic ELF targets (bin/vuln_stack, bin/ret2win_lab) designed solely for
+This repository ("StackFlow DSA Lab") contains an intentionally vulnerable
+academic ELF target (bin/vuln_stack) designed solely for
 isolated, offline classroom demonstrations of memory layout visualization,
 stack frame corruption mechanics, bounds-checked data structures, and modern
 compiler/runtime defensive mitigations (GCC Stack Smashing Protector,

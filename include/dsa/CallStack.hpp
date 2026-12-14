@@ -7,14 +7,14 @@
 
 namespace stackflow {
 
+// One activation record (call frame) stored on the stack.
+// saved_rip is the return address the function will jump back to when it ends.
 struct StackFrame {
     std::string function_name;
-    uintptr_t rbp_address = 0;
-    uintptr_t saved_rbp = 0;
-    uintptr_t saved_rip = 0;
-    uintptr_t original_rip = 0;
-    size_t buffer_capacity = 0;
-    bool rip_corrupted = false;
+    uintptr_t rbp_address = 0;   // this frame's base pointer
+    uintptr_t saved_rbp = 0;     // caller's base pointer
+    uintptr_t saved_rip = 0;     // return address
+    size_t buffer_capacity = 0;  // size of a local buffer, if any (for display)
 };
 
 class CallStack {
@@ -30,10 +30,6 @@ public:
 
     const StackFrame* peek() const;
     StackFrame* peek_mut();
-
-    bool apply_overflow_to_top(size_t payload_bytes,
-                               size_t offset_to_rip,
-                               uintptr_t injected_addr);
 
     bool empty() const noexcept { return top_ == nullptr; }
     size_t size() const noexcept { return size_; }

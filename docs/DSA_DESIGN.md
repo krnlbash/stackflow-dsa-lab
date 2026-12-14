@@ -7,12 +7,12 @@ Author: Muhammad Abdullah Maaz (`@krnlbash`)
 
 ## 1. Problem Statement & Motivation
 
-Understanding how buffer overflows corrupt memory and hijack `x86_64` control flow requires tracking five distinct runtime dimensions simultaneously:
+Understanding how a buffer overflow corrupts memory involves tracking several things at once, and each maps naturally onto one data structure:
 1. **Bounded Contiguous Storage (`FixedArray`)**: Demonstrating how an explicit `O(1)` index check prevents out-of-bounds stack writes, contrasted against unchecked C-style array indexing.
-2. **Active Frame Tracking (`CallStack`)**: Modeling LIFO activation records (`RBP`, `saved_rbp`, `saved_rip`) as functions are entered, overflowed, and exited.
+2. **Active Frame Tracking (`CallStack`)**: Modeling LIFO activation records (base pointer, saved base pointer, saved return address) as functions are entered and exited.
 3. **Bidirectional Memory History (`SnapshotList`)**: Recording post-execution stack frame byte dumps so a user can step backward and forward across tests or scan for the first corrupted frame.
-4. **Deterministic Dispatch & Replay (`ExecQueue`)**: Ordering test payloads and CPU instruction events in strict FIFO sequence.
-5. **Control-Flow Visualization (`CallTree`)**: Representing normal return paths alongside hijacked `RET` edges in an N-ary call graph.
+4. **Deterministic Dispatch (`ExecQueue`)**: Handing out test inputs in strict FIFO order.
+5. **Call-Graph Visualization (`CallTree`)**: Representing which function calls which, as an N-ary call graph.
 
 Implementing all five structures from scratch (without wrapping `std::stack`, `std::queue`, or `std::list`) exposes exact pointer updates, heap lifecycle ownership, and live operation counters (`bounds_checks_`, `push_count_`, `traversal_ops_`, `dfs_visits_`).
 
@@ -26,7 +26,7 @@ Implementing all five structures from scratch (without wrapping `std::stack`, `s
 | 2 | `CallStack` (Singly-Linked LIFO) | Only top-of-stack (`top_`) push, pop, and peek are needed. A linked node stack supports arbitrary call depth without vector reallocation invalidating pointers and runs in strict `O(1)` worst-case time per operation. |
 | 3 | `SnapshotList` (Doubly-Linked List) | Interactive history browsing requires both `step_forward()` (`next`) and `step_backward()` (`prev`) in `O(1)` time. A singly-linked list would require `O(n)` backward re-traversal from `head_`. Non-copyable RAII ownership (`= delete` copy constructor/assignment + explicit destructor) prevents double-free errors on raw `prev`/`next` pointers. |
 | 4 | `ExecQueue<T>` (Linked FIFO Queue) | Maintaining both `front_` and `rear_` pointers enables `O(1)` `enqueue()` and `O(1)` `dequeue()` without array shifting (`O(n)` on `vector::erase(begin())`) or ring-buffer resizing. |
-| 5 | `CallTree` (N-ary Tree) | A function such as `main` or `process_packet` can have multiple callees and branching normal vs. hijacked return edges, which a binary tree cannot represent naturally without left-child/right-sibling encoding. |
+| 5 | `CallTree` (N-ary Tree) | A function such as `main` can call several other functions, so each node needs a list of children — something a binary tree cannot represent naturally without left-child/right-sibling encoding. |
 
 ---
 
@@ -176,7 +176,7 @@ END FUNCTION
 | Test Function | Edge Cases Verified | Expected Assertions |
 |---|---|---|
 | `test_fixed_array` | Indices `0`, `N - 1`, `N`, `N + 5`; `at_checked(N)`; `bounds_checks()`; `write_unchecked()` | Valid boundaries succeed; `>= N` rejected (`false`) or throws `out_of_range`; exact `bounds_checks() == 7`; raw storage reflects unchecked write. |
-| `test_call_stack` | Empty `pop_frame`/`peek`/`apply_overflow_to_top`; single-frame push/pop; 3-frame LIFO order + `saved_rip` overwrite | Empty operations return `false`/`nullptr` safely; LIFO pop sequence matches reverse push order; `saved_rip == hijack_addr`. |
+| `test_call_stack` | Empty `pop_frame`/`peek`; single-frame push/pop; 3-frame LIFO order | Empty operations return `false`/`nullptr` safely; LIFO pop sequence matches reverse push order; the top frame's saved return address is correct. |
 | `test_snapshot_list` | Empty list steps & scan; 1-node steps; 2-node clean bidirectional traversal; 2 corrupted nodes | Empty/single-node steps return `false`; clean list returns `nullptr`; multi-corruption scan stops at first bad node (`test_id == 3`). |
 | `test_exec_queue` | Empty `dequeue`/`front`/`rear`; single-item cycle (`front == rear`); second full 3-item FIFO cycle | Empty operations return `false`/`nullptr`; `front`/`rear` reset cleanly on empty; strict FIFO order and accurate cumulative counters (`4`). |
 | `test_call_tree` | Multi-branch N-ary tree (8 nodes); deep leaf DFS lookup; missing symbol lookup; `clear()` + destructor | `find_function("deep_checksum_leaf")` succeeds; missing symbol returns `nullptr`; `clear()` resets `root() == nullptr` and `node_count() == 0`. |

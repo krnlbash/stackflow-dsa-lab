@@ -74,32 +74,28 @@ void test_call_stack() {
     assert(stack.peek() == nullptr);
     assert(stack.peek_mut() == nullptr);
     assert(!stack.pop_frame(popped));
-    assert(!stack.apply_overflow_to_top(48, 40, 0x401156ULL));
 
     // Single-frame push and pop.
     StackFrame single_f;
     single_f.function_name = "solo";
     single_f.saved_rip = 0x401000ULL;
-    single_f.original_rip = 0x401000ULL;
     stack.push_frame(single_f);
     assert(stack.size() == 1);
     assert(stack.peek() != nullptr && stack.peek()->function_name == "solo");
     assert(stack.pop_frame(popped) && popped.function_name == "solo");
     assert(stack.empty());
 
-    // Multi-frame LIFO order and saved_rip overflow simulation.
+    // Multi-frame LIFO order: the last frame pushed is the first popped.
     StackFrame f1;
     f1.function_name = "main";
     f1.rbp_address = 0x7fffffffe080ULL;
     f1.saved_rbp = 0x7fffffffe0c0ULL;
-    f1.original_rip = 0x401100ULL;
     f1.saved_rip = 0x401100ULL;
 
     StackFrame f2;
     f2.function_name = "process_packet";
     f2.rbp_address = 0x7fffffffe040ULL;
     f2.saved_rbp = 0x7fffffffe080ULL;
-    f2.original_rip = 0x401200ULL;
     f2.saved_rip = 0x401200ULL;
     f2.buffer_capacity = 32;
 
@@ -107,7 +103,6 @@ void test_call_stack() {
     f3.function_name = "helper_fn";
     f3.rbp_address = 0x7fffffffe000ULL;
     f3.saved_rbp = 0x7fffffffe040ULL;
-    f3.original_rip = 0x401300ULL;
     f3.saved_rip = 0x401300ULL;
 
     stack.push_frame(f1);
@@ -115,12 +110,7 @@ void test_call_stack() {
     stack.push_frame(f3);
     assert(stack.size() == 3);
     assert(stack.peek()->function_name == "helper_fn");
-
-    const uintptr_t hijack_addr = 0x0000000000401156ULL;
-    assert(stack.apply_overflow_to_top(48, 40, hijack_addr));
-    assert(stack.peek()->rip_corrupted);
-    assert(stack.peek()->saved_rip == hijack_addr);
-    assert(stack.peek()->saved_rbp == 0x4141414141414141ULL);
+    assert(stack.peek()->saved_rip == 0x401300ULL);
 
     assert(stack.pop_frame(popped) && popped.function_name == "helper_fn");
     assert(stack.pop_frame(popped) && popped.function_name == "process_packet");
@@ -237,11 +227,11 @@ void test_exec_queue() {
 
     ExecQueue<InstructionEvent> iq;
     assert(iq.front() == nullptr);
-    iq.enqueue({1, "CALL", 0x401000, "entry", false});
-    iq.enqueue({2, "RET", 0x401200, "hijacked", true});
+    iq.enqueue({1, "CALL", 0x401000, "entry"});
+    iq.enqueue({2, "RET", 0x401200, "return"});
     InstructionEvent ev;
     assert(iq.dequeue(ev) && ev.mnemonic == "CALL");
-    assert(iq.dequeue(ev) && ev.mnemonic == "RET" && ev.is_hijacked);
+    assert(iq.dequeue(ev) && ev.mnemonic == "RET");
 
     cout << "[PASS] test_exec_queue\n";
 }
@@ -254,22 +244,22 @@ void test_call_tree() {
 
         // Multi-branch N-ary insertion with deep leaf nodes.
         CallNode* init_n = tree.add_call(main_n, "init_config", 0x4010a0);
-        tree.add_call(init_n, "load_policy", 0x4010c0, false, "branch-1 leaf");
+        tree.add_call(init_n, "load_policy", 0x4010c0, "branch-1 leaf");
 
         CallNode* proc_n = tree.add_call(main_n, "process_packet", 0x401120);
         CallNode* parse_n = tree.add_call(proc_n, "parse_header", 0x401140);
-        tree.add_call(parse_n, "deep_checksum_leaf", 0x401160, false, "deep leaf");
-        tree.add_call(proc_n, "privileged_target", 0x401190, true, "hijacked RIP");
+        tree.add_call(parse_n, "deep_checksum_leaf", 0x401160, "deep leaf");
+        tree.add_call(proc_n, "send_response", 0x401190, "branch-2 leaf");
 
         assert(tree.node_count() == 8);
 
-        // Pre-order DFS lookup of deep leaf and hijacked node.
+        // Pre-order DFS lookup of a deep leaf node.
         CallNode* deep_leaf = tree.find_function("deep_checksum_leaf");
         assert(deep_leaf != nullptr);
         assert(deep_leaf->address == 0x401160ULL);
 
-        CallNode* hijacked_n = tree.find_function("privileged_target");
-        assert(hijacked_n != nullptr && hijacked_n->is_hijacked_edge);
+        CallNode* branch2 = tree.find_function("send_response");
+        assert(branch2 != nullptr && branch2->address == 0x401190ULL);
 
         // Missing function returns nullptr safely.
         assert(tree.find_function("nonexistent_symbol") == nullptr);
@@ -277,7 +267,7 @@ void test_call_tree() {
         const string rendered = tree.render_ascii();
         assert(rendered.find("_start") != string::npos);
         assert(rendered.find("deep_checksum_leaf") != string::npos);
-        assert(rendered.find("[HIJACKED EDGE] privileged_target") != string::npos);
+        assert(rendered.find("send_response") != string::npos);
         assert(tree.dfs_visits() > 0);
 
         // Explicit clear() verifies post-order subtree deletion.

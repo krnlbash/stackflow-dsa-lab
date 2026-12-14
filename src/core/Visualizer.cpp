@@ -150,9 +150,7 @@ void Visualizer::render_call_stack(const CallStack& stack) {
              << " (buf_cap=" << f.buffer_capacity << "B)"
              << " | RBP=" << format_hex_ptr(f.rbp_address)
              << " | saved_RBP=" << format_hex_ptr(f.saved_rbp)
-             << "\n      orig_RIP=" << format_hex_ptr(f.original_rip)
-             << " | saved_RIP=" << format_hex_ptr(f.saved_rip)
-             << (f.rip_corrupted ? "  [RIP CORRUPTED]" : "  [INTACT]")
+             << "\n      return_address=" << format_hex_ptr(f.saved_rip)
              << "\n";
     }
 }
@@ -162,32 +160,19 @@ void Visualizer::render_call_tree(const CallTree& tree) {
     cout << tree.render_ascii();
 }
 
-void Visualizer::render_instruction_trace(ExecQueue<InstructionEvent>& trace_queue) {
-    cout << "\n=== FIFO CPU INSTRUCTION REPLAY QUEUE ===\n";
-    InstructionEvent ev;
-    while (trace_queue.dequeue(ev)) {
-        cout << "  Step " << setw(2) << ev.step_num
-             << " | " << left << setw(10) << ev.mnemonic
-             << " | @ " << setw(14) << format_hex_ptr(ev.address)
-             << " | " << ev.detail
-             << (ev.is_hijacked ? "  <-- [HIJACKED]" : "")
-             << "\n";
-    }
-}
-
 void Visualizer::render_dsa_telemetry(const DsaTelemetryStats& stats) {
     cout << "\n+-------------------+----------------------+-------------------------------+---------------+-------------------+\n"
-         << "| Data Structure    | Implementation       | Security Lab Role             | Time (Key Op) | Runtime Telemetry |\n"
+         << "| Data Structure    | Implementation       | Role in the Lab               | Time (Key Op) | Runtime Telemetry |\n"
          << "+-------------------+----------------------+-------------------------------+---------------+-------------------+\n"
          << "| 1. FixedArray<N>  | Raw T data_[N]       | Bounds-checked stack buffer   | O(1) write    | checks="
          << left << setw(10) << stats.fixed_array_bounds_checks << " |\n"
-         << "| 2. CallStack      | Custom LIFO nodes    | Track RBP & saved RIP frames  | O(1) push/pop | pushes="
+         << "| 2. CallStack      | Custom LIFO nodes    | Track call frames (LIFO)      | O(1) push/pop | pushes="
          << setw(4) << stats.call_stack_pushes << " pops=" << setw(4) << stats.call_stack_pops << " |\n"
          << "| 3. SnapshotList   | Doubly linked list   | Bidirectional memory history  | O(1) step     | nodes="
          << setw(3) << stats.snapshot_count << " ops=" << setw(4) << stats.snapshot_traversals << " |\n"
-         << "| 4. ExecQueue<T>   | Custom FIFO nodes    | Payload dispatch & trace play | O(1) enq/deq  | pay="
-         << setw(3) << stats.payload_dequeued << " trc=" << setw(4) << stats.trace_dequeued << " |\n"
-         << "| 5. CallTree       | N-ary tree + DFS     | Normal vs hijacked flow graph | O(V) DFS      | nodes="
+         << "| 4. ExecQueue<T>   | Custom FIFO nodes    | Payload dispatch (FIFO order) | O(1) enq/deq  | payloads="
+         << setw(7) << stats.payload_dequeued << " |\n"
+         << "| 5. CallTree       | N-ary tree + DFS     | Function call graph           | O(V) DFS      | nodes="
          << setw(3) << stats.call_tree_nodes << " dfs=" << setw(4) << stats.call_tree_dfs_visits << " |\n"
          << "+-------------------+----------------------+-------------------------------+---------------+-------------------+\n";
 }
@@ -219,9 +204,9 @@ void Visualizer::run_pure_dsa_walkthrough() {
     // 2. ExecQueue<InstructionEvent>
     cout << "\n[2/5] ExecQueue<InstructionEvent>  (O(1) Enqueue at rear_ / Dequeue at front_)\n";
     ExecQueue<InstructionEvent> trace_q;
-    trace_q.enqueue({1, "CALL", 0x401010, "enter process_packet()", false});
-    trace_q.enqueue({2, "MOV", 0x401024, "load buffer pointer", false});
-    trace_q.enqueue({3, "RET", 0x401050, "return to main()", false});
+    trace_q.enqueue({1, "CALL", 0x401010, "enter process_packet()"});
+    trace_q.enqueue({2, "MOV", 0x401024, "load buffer pointer"});
+    trace_q.enqueue({3, "RET", 0x401050, "return to main()"});
 
     const InstructionEvent* q_front = trace_q.front();
     const InstructionEvent* q_rear = trace_q.rear();
@@ -240,9 +225,9 @@ void Visualizer::run_pure_dsa_walkthrough() {
     // 3. CallStack
     cout << "\n[3/5] CallStack  (O(1) LIFO Frame Push, Peek, and Pop)\n";
     CallStack stack;
-    StackFrame f1{"main", 0x7fffffffe100, 0x7fffffffe140, 0x401000, 0x401000, 0, false};
-    StackFrame f2{"process_packet", 0x7fffffffe0b0, 0x7fffffffe100, 0x401080, 0x401080, 32, false};
-    StackFrame f3{"helper_fn", 0x7fffffffe070, 0x7fffffffe0b0, 0x401120, 0x401120, 16, false};
+    StackFrame f1{"main", 0x7fffffffe100, 0x7fffffffe140, 0x401000, 0};
+    StackFrame f2{"process_packet", 0x7fffffffe0b0, 0x7fffffffe100, 0x401080, 32};
+    StackFrame f3{"helper_fn", 0x7fffffffe070, 0x7fffffffe0b0, 0x401120, 16};
 
     stack.push_frame(f1);
     cout << "  push_frame(main)           [O(1)] -> depth=" << stack.size()
@@ -318,11 +303,11 @@ void Visualizer::run_pure_dsa_walkthrough() {
     cout << "\n[5/5] CallTree  (N-ary Call Graph, O(V) Pre-Order DFS & ASCII Render)\n";
     CallTree tree;
     CallNode* main_node = tree.set_root("main", 0x401000, "entry");
-    CallNode* init_node = tree.add_call(main_node, "init_config", 0x401040, false, "setup");
-    tree.add_call(init_node, "load_rules", 0x401070, false, "leaf");
-    CallNode* proc_node = tree.add_call(main_node, "process_packet", 0x401100, false, "buf[32]");
-    tree.add_call(proc_node, "validate_len", 0x401140, false, "leaf");
-    tree.add_call(proc_node, "privileged_target", 0x401190, true, "hijacked RET edge");
+    CallNode* init_node = tree.add_call(main_node, "init_config", 0x401040, "setup");
+    tree.add_call(init_node, "load_rules", 0x401070, "leaf");
+    CallNode* proc_node = tree.add_call(main_node, "process_packet", 0x401100, "buf[32]");
+    tree.add_call(proc_node, "validate_len", 0x401140, "leaf");
+    tree.add_call(proc_node, "send_response", 0x401190, "leaf");
 
     cout << tree.render_ascii();
 

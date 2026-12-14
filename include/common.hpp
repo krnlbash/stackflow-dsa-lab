@@ -41,12 +41,12 @@ struct TestPayload {
     bool is_hex_mode = false;
 };
 
+// A single step in a simple CPU instruction trace (used to demonstrate the FIFO queue).
 struct InstructionEvent {
     int step_num = 0;
-    std::string mnemonic;
+    std::string mnemonic;   // e.g. "CALL", "MOV", "RET"
     uintptr_t address = 0;
     std::string detail;
-    bool is_hijacked = false;
 };
 
 }  // namespace stackflow

@@ -20,7 +20,6 @@ TEST_SRCS = tests/test_dsa.cpp $(DSA_SRCS)
 TARGETS = $(BIN_DIR)/dsa_lab \
           $(BIN_DIR)/vuln_stack \
           $(BIN_DIR)/fixed_stack \
-          $(BIN_DIR)/ret2win_lab \
           $(BIN_DIR)/test_dsa
 
 .PHONY: all test check-mitigations clean
@@ -39,16 +38,13 @@ $(BIN_DIR)/vuln_stack: targets/vuln_stack.cpp | $(BIN_DIR)
 $(BIN_DIR)/fixed_stack: targets/fixed_stack.cpp | $(BIN_DIR)
 	$(CXX) $(SAFE_FLAGS) targets/fixed_stack.cpp -o $@
 
-$(BIN_DIR)/ret2win_lab: targets/ret2win_lab.cpp | $(BIN_DIR)
-	$(CXX) $(VULN_FLAGS) targets/ret2win_lab.cpp -o $@
-
 $(BIN_DIR)/test_dsa: $(TEST_SRCS) | $(BIN_DIR)
 	$(CXX) $(MAIN_FLAGS) $(TEST_SRCS) -o $@
 
 test: $(BIN_DIR)/test_dsa
 	./$(BIN_DIR)/test_dsa
 
-check-mitigations: $(BIN_DIR)/vuln_stack $(BIN_DIR)/fixed_stack $(BIN_DIR)/ret2win_lab
+check-mitigations: $(BIN_DIR)/vuln_stack $(BIN_DIR)/fixed_stack
 	@echo "=== Checking ELF Stack Canary (__stack_chk_fail) & PIE Mitigations ==="
 	@if readelf -s $(BIN_DIR)/fixed_stack | grep -q "__stack_chk_fail"; then \
 		echo "[OK] bin/fixed_stack: __stack_chk_fail present (-fstack-protector-strong)"; \
@@ -64,11 +60,6 @@ check-mitigations: $(BIN_DIR)/vuln_stack $(BIN_DIR)/fixed_stack $(BIN_DIR)/ret2w
 		echo "[OK] bin/fixed_stack: ET_DYN PIE enabled (-fPIE -pie)"; \
 	else \
 		echo "[FAIL] bin/fixed_stack is not PIE"; exit 1; \
-	fi
-	@if readelf -h $(BIN_DIR)/ret2win_lab | grep -q "EXEC"; then \
-		echo "[OK] bin/ret2win_lab: ET_EXEC non-PIE (-no-pie)"; \
-	else \
-		echo "[FAIL] bin/ret2win_lab is not ET_EXEC"; exit 1; \
 	fi
 
 clean:

@@ -8,17 +8,17 @@
 
 namespace stackflow {
 
+// One function in the call graph. A function may call several others,
+// so each node holds a list of child nodes (an N-ary tree).
 struct CallNode {
     std::string func_name;
     uintptr_t address = 0;
-    bool is_hijacked_edge = false;
-    std::string edge_note;
-    std::vector<CallNode*> children;
+    std::string edge_note;              // short label describing this call
+    std::vector<CallNode*> children;    // functions this one calls
 
-    CallNode(std::string name, uintptr_t addr, bool hijacked, std::string note)
+    CallNode(std::string name, uintptr_t addr, std::string note)
         : func_name(std::move(name)),
           address(addr),
-          is_hijacked_edge(hijacked),
           edge_note(std::move(note)) {}
 };
 
@@ -39,7 +39,6 @@ public:
     CallNode* add_call(CallNode* parent,
                        const std::string& func_name,
                        uintptr_t address,
-                       bool is_hijacked_edge = false,
                        const std::string& edge_note = "");
 
     CallNode* find_function(const std::string& func_name) const;

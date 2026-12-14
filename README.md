@@ -1,14 +1,13 @@
 # StackFlow DSA Lab
 
-**A C++17 systems-programming laboratory** that bridges Data Structures & Algorithms with low-level Linux `x86_64` memory safety. Five custom-built DSA structures visualize stack corruption, control-flow hijacking, and GCC compiler defenses — live, in an isolated POSIX process sandbox.
+**A C++17 learning project** that connects a Data Structures & Algorithms course to a hands-on look at how **buffer overflows** corrupt memory on Linux `x86_64`. Five data structures, all built from scratch, are used to drive and visualize a safe, isolated buffer-overflow demonstration.
 
 [![CI](https://github.com/krnlbash/stackflow-dsa-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/krnlbash/stackflow-dsa-lab/actions/workflows/ci.yml)
 ![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C?style=flat&logo=cplusplus)
 ![Platform](https://img.shields.io/badge/Platform-Linux%20x86__64-FCC624?style=flat&logo=linux&logoColor=black)
-![ABI](https://img.shields.io/badge/ABI-System%20V%20AMD64-333333?style=flat)
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat)
 
-**Author:** Muhammad Abdullah Maaz ([@krnlbash](https://github.com/krnlbash))
+**Author:** Muhammad Abdullah Maaz ([@krnlbash](https://github.com/krnlbash)) — DSA semester project.
 
 ---
 
@@ -16,118 +15,101 @@
 
 1. [Overview](#overview)
 2. [Features](#features)
-3. [System Architecture](#system-architecture)
-4. [Data Structures](#data-structures)
+3. [How It Fits Together](#how-it-fits-together)
+4. [The Five Data Structures](#the-five-data-structures)
 5. [Stack Memory Layout](#stack-memory-layout)
-6. [Control-Flow Hijacking — `ret2win`](#control-flow-hijacking--ret2win)
-7. [Project Structure](#project-structure)
-8. [Quick Start](#quick-start)
-9. [Build & Verification Guide](#build--verification-guide)
-10. [Documentation](#documentation)
-11. [Educational Use Notice](#educational-use-notice)
+6. [Project Structure](#project-structure)
+7. [Quick Start](#quick-start)
+8. [Build & Verification Guide](#build--verification-guide)
+9. [Documentation](#documentation)
+10. [Educational Use Notice](#educational-use-notice)
 
 ---
 
 ## Overview
 
-StackFlow DSA Lab demonstrates how the five core data structures taught in a DSA course — arrays, stacks, linked lists, queues, and trees — map directly onto real low-level systems problems:
+The five data structures taught in a DSA course — arrays, stacks, linked lists, queues, and trees — each play a role in a small security lab:
 
-| DSA Concept | Implementation | Systems Role |
+| DSA Concept | Our Implementation | Role in the Lab |
 |---|---|---|
-| Bounded array | `FixedArray<T, N>` | Stack buffer bounds enforcement |
-| LIFO stack | `CallStack` | Activation record & overflow modelling |
-| Doubly-linked list | `SnapshotList` | Bidirectional memory history |
-| FIFO queue | `ExecQueue<T>` | Deterministic payload dispatch |
-| N-ary tree | `CallTree` | Control-flow graph with hijacked edges |
+| Bounded array | `FixedArray<T, N>` | A buffer that checks every index before writing |
+| LIFO stack | `CallStack` | Models the chain of active function call frames |
+| Doubly-linked list | `SnapshotList` | Lets you step forward/back through recorded results |
+| FIFO queue | `ExecQueue<T>` | Hands out test inputs in order |
+| N-ary tree | `CallTree` | Draws the program's function call graph |
 
-Every module runs inside an **isolated child process** via `fork()` / `pipe()` / `execv()`. A `SIGSEGV` in the vulnerable binary never crashes the lab coordinator.
+The lab runs each test input through **two small programs**:
+- `vuln_stack` — copies input with an **unchecked** `strcpy`, so a long input overflows a 16-byte buffer.
+- `fixed_stack` — uses our `FixedArray<char, 16>` to **reject** any write past the end of the buffer.
+
+Each test program runs inside a **separate child process** (`fork()` + `execv()`), so if the vulnerable program crashes with a `SIGSEGV`, the main lab keeps running and records what happened.
 
 ---
 
 ## Features
 
-- **5 from-scratch DSA implementations** — no `std::stack`, `std::queue`, or `std::list` wrappers; raw pointer arithmetic throughout
-- **3 security modules** — stack overflow, GCC mitigation comparison (`-fno-stack-protector` vs `-fstack-protector-strong`), and `ret2win` control-flow hijacking
-- **Dynamic `RIP_OFFSET` probing** — `__builtin_frame_address(0)` measures the exact `saved RIP` slot at runtime before constructing the exploit payload
-- **`__attribute__((force_align_arg_pointer))`** — guarantees SSE-safe `RSP` alignment in `privileged_target()` after `RET` hijack
-- **`poll(2)`-based concurrent pipe drain** — prevents the 64 KB kernel buffer deadlock when both stdout and stderr produce output simultaneously
-- **ASCII memory visualizer** — renders live stack frame byte-maps and call-graph trees in the terminal
-- **GitHub Actions CI** — builds, unit-tests, and verifies ELF mitigations on every push
+- **5 data structures written from scratch** — no `std::stack`, `std::queue`, or `std::list`; we manage the nodes and pointers ourselves.
+- **Buffer-overflow demonstration** — five inputs of increasing length show exactly when a 16-byte buffer overflows into the next variables.
+- **Stack-protector comparison** — the same inputs are run against a program built *without* GCC's stack protector (`-fno-stack-protector`) and one built *with* it (`-fstack-protector-strong`, `-D_FORTIFY_SOURCE=2`).
+- **Process isolation** — each test runs in its own child process, so a crash in the vulnerable program never takes down the lab.
+- **ASCII visualizer** — prints the buffer/variable byte layout and the call graph right in the terminal.
+- **Unit tests + GitHub Actions CI** — every data structure has tests that run automatically on each push.
 
 ---
 
-## System Architecture
+## How It Fits Together
 
-`bin/dsa_lab` never executes vulnerable memory writes inside its own address space. Every payload is queued in `ExecQueue<TestPayload>` and dispatched into an isolated child ELF binary via `fork()`, `pipe()`, `dup2()`, `execv()`, and `waitpid()`, ensuring `SIGSEGV` faults are captured cleanly as telemetry.
+The main program `bin/dsa_lab` never runs an unchecked copy on its own stack. It queues each test input, sends it to a child process, and turns the child's output into data the visualizer can draw.
 
 ```mermaid
 flowchart LR
-    Q["ExecQueue of TestPayload (FIFO)"] --> H["POSIX Harness (fork + pipe + execv)"]
-    H -->|"Unchecked strcpy (-fno-stack-protector)"| V["bin/vuln_stack (ELF)"]
-    H -->|"FixedArray + SSP + FORTIFY (-fPIE)"| F["bin/fixed_stack (ELF)"]
-    H -->|"Probe and memcpy (-no-pie)"| R["bin/ret2win_lab (ELF)"]
-    V -->|"stdout KEY=VALUE + waitpid SIGSEGV"| P["Telemetry Parser"]
-    F -->|"stdout KEY=VALUE + exit 0 or 2"| P
-    R -->|"stdout EVENT + _exit 0"| P
-    P --> SL["SnapshotList (Doubly Linked List)"]
-    P --> CS["CallStack (LIFO Frames)"]
-    P --> CT["CallTree (N-ary DFS Graph)"]
-    SL --> VIZ["ASCII Memory and Telemetry Visualizer"]
-    CS --> VIZ
-    CT --> VIZ
+    Q["ExecQueue of test inputs (FIFO)"] --> H["Harness (fork + pipe + execv)"]
+    H -->|"Unchecked strcpy (-fno-stack-protector)"| V["bin/vuln_stack"]
+    H -->|"FixedArray bounds check (-fstack-protector-strong)"| F["bin/fixed_stack"]
+    V -->|"KEY=VALUE output + crash signal"| P["Output Parser"]
+    F -->|"KEY=VALUE output + exit code"| P
+    P --> SL["SnapshotList (history)"]
+    SL --> VIZ["ASCII Visualizer"]
+    CS["CallStack + CallTree (model the call path)"] --> VIZ
 ```
 
 ---
 
-## Data Structures
+## The Five Data Structures
 
-All five structures are implemented from scratch in C++17 — no STL container adapters.
+All five are implemented from scratch in C++17 — we allocate the nodes and update the pointers by hand.
 
-| # | Structure | Internals | Security Role | Key Complexities | Sources |
+| # | Structure | How it's built | Role in the lab | Key complexity | Source |
 |---|---|---|---|---|---|
-| 1 | `FixedArray<T, N>` | Contiguous `T data_[N]` in the stack frame; `write_checked()` enforces `index < N` | Bounds-checked buffer rejecting writes ≥ `N` | `O(1)` write/at · `O(N)` dump | [FixedArray.hpp](include/dsa/FixedArray.hpp) |
-| 2 | `CallStack` | Singly-linked LIFO `CallStackNode`s; `apply_overflow_to_top()` simulates Little-Endian smash | Models `RBP`, `saved_rbp`, `saved_rip`, and linear smash | `O(1)` push/pop/peek | [CallStack.hpp](include/dsa/CallStack.hpp), [CallStack.cpp](src/dsa/CallStack.cpp) |
-| 3 | `SnapshotList` | Doubly-linked `SnapshotNode`s; non-copyable RAII (deleted copy ops + explicit destructor) | Bidirectional frame history & first-corruption scan | `O(1)` append/step · `O(n)` scan | [SnapshotList.hpp](include/dsa/SnapshotList.hpp), [SnapshotList.cpp](src/dsa/SnapshotList.cpp) |
-| 4 | `ExecQueue<T>` | Template FIFO with `front_`/`rear_` pointers; explicit instantiation for `TestPayload` and `InstructionEvent` | Payload dispatch and CPU instruction replay | `O(1)` enqueue/dequeue | [ExecQueue.hpp](include/dsa/ExecQueue.hpp), [ExecQueue.cpp](src/dsa/ExecQueue.cpp) |
-| 5 | `CallTree` | N-ary `CallNode` tree; recursive post-order destructor; pre-order DFS lookup | Call-graph rendering with normal vs. hijacked `RET` edges | `O(V)` DFS find/render | [CallTree.hpp](include/dsa/CallTree.hpp), [CallTree.cpp](src/dsa/CallTree.cpp) |
+| 1 | `FixedArray<T, N>` | Plain `T data_[N]`; `write_checked()` tests `index < N` before writing | A buffer that refuses out-of-bounds writes | `O(1)` write · `O(N)` dump | [FixedArray.hpp](include/dsa/FixedArray.hpp) |
+| 2 | `CallStack` | Singly-linked LIFO of `StackFrame` nodes | Models active call frames (function name + return address) | `O(1)` push/pop/peek | [CallStack.hpp](include/dsa/CallStack.hpp), [CallStack.cpp](src/dsa/CallStack.cpp) |
+| 3 | `SnapshotList` | Doubly-linked list; deleted copy ops + destructor (RAII) | Step forward/back through results, scan for first corruption | `O(1)` append/step · `O(n)` scan | [SnapshotList.hpp](include/dsa/SnapshotList.hpp), [SnapshotList.cpp](src/dsa/SnapshotList.cpp) |
+| 4 | `ExecQueue<T>` | Template FIFO with `front_`/`rear_` pointers | Dispatch test inputs in order | `O(1)` enqueue/dequeue | [ExecQueue.hpp](include/dsa/ExecQueue.hpp), [ExecQueue.cpp](src/dsa/ExecQueue.cpp) |
+| 5 | `CallTree` | N-ary tree; recursive destructor; DFS lookup | Draw the function call graph | `O(V)` DFS find/render | [CallTree.hpp](include/dsa/CallTree.hpp), [CallTree.cpp](src/dsa/CallTree.cpp) |
+
+> **Why from scratch?** The whole point of the DSA course is to manage the nodes, pointers, and memory ourselves. Each structure also keeps simple counters (e.g. `bounds_checks_`, `push_count_`, `traversal_ops_`) so you can see the operations happen live.
 
 ---
 
 ## Stack Memory Layout
 
-In `targets/vuln_stack.cpp` (`FrameContext`) and `targets/fixed_stack.cpp` (`SafeFrameContext`), buffer writes progress toward higher addresses while the stack grows downward — the classic linear overflow path:
+In `targets/vuln_stack.cpp` the buffer and the variables after it sit next to each other in memory. `strcpy` writes toward **higher** addresses, so a too-long input spills past the 16-byte buffer into `auth_flag`, then `canary_guard`, and eventually the saved return address:
 
 ```
-  HIGH ADDRESS (+0x20 / RBP+0x08)
   +-------------------+---------------------------------+---------------------------------+---------------------------------+
-  | Stack Offset      | Intact Frame (9B "HELLO_DSA")   | Overflowed Frame (24B 'A' × 24) | FixedArray<char,16> (24B Input) |
+  | Offset            | Intact Frame (9B "HELLO_DSA")   | Overflowed Frame (24B 'A' x 24) | fixed_stack (24B input)         |
   +-------------------+---------------------------------+---------------------------------+---------------------------------+
-  | [RBP + 0x08]      | saved RIP → main() return       | (smashed on 72B payload → SEGV) | saved RIP → main() intact       |
-  | [RBP + 0x00]      | saved RBP → caller frame        | (smashed on 72B payload → SEGV) | saved RBP → caller intact       |
   | +0x14 (4 bytes)   | canary_guard = 0xCAFEBABE       | 0x41414141  [CORRUPTED!]        | canary_guard = 0xCAFEBABE [OK]  |
-  | +0x10 (4 bytes)   | auth_flag    = 0x00000000       | 0x41414141  [AUTH BYPASSED!]    | auth_flag    = 0x00000000 [OK]  |
-  | +0x0c (4 bytes)   | buffer[12..15] = 00 00 00 00    | 41 41 41 41 ("AAAA")            | write_checked(16) → FALSE       |
+  | +0x10 (4 bytes)   | auth_flag    = 0x00000000       | 0x41414141  [BYPASSED!]         | auth_flag    = 0x00000000 [OK]  |
+  | +0x0c (4 bytes)   | buffer[12..15] = 00 00 00 00    | 41 41 41 41 ("AAAA")            | write_checked(16) -> FALSE      |
   | +0x08 (4 bytes)   | buffer[08..11] = 41 00 00 00    | 41 41 41 41 ("AAAA")            | BLOCKED_BY_BOUNDS_CHECK (rc=2)  |
-  | +0x04 (4 bytes)   | buffer[04..07] = 4f 5f 44 53    | 41 41 41 41 ("AAAA")            | Zero out-of-bounds writes       |
-  | +0x00 (4 bytes)   | buffer[00..03] = 48 45 4c 4c    | 41 41 41 41 ("AAAA")            | Buffer remains safely bounded   |
+  | +0x04 (4 bytes)   | buffer[04..07] = 4f 5f 44 53    | 41 41 41 41 ("AAAA")            | No out-of-bounds writes         |
+  | +0x00 (4 bytes)   | buffer[00..03] = 48 45 4c 4c    | 41 41 41 41 ("AAAA")            | Buffer stays safely bounded     |
   +-------------------+---------------------------------+---------------------------------+---------------------------------+
-  LOW ADDRESS  (+0x00 / buffer[0])   strcpy/memcpy writes progress upward: +0x00 → +0x10 → +0x14 → saved RBP → saved RIP
+   strcpy writes progress upward: +0x00 -> +0x10 (auth_flag) -> +0x14 (canary) -> ... -> saved return address
 ```
 
----
-
-## Control-Flow Hijacking — `ret2win`
-
-In `targets/ret2win_lab.cpp`, `--probe` uses `__builtin_frame_address(0)` to measure `RIP_OFFSET = (RBP + 8) − &packet_buf[0]`. The harness then packs `&privileged_target` in Little-Endian order so `process_packet`'s `RET` pops the forged return pointer:
-
-```mermaid
-graph TD
-    START["_start (ELF Entry)"] --> MAIN["main()"]
-    MAIN -->|"CALL process_packet"| PROC["process_packet (32-byte packet_buf)"]
-    PROC -->|"Normal RET (intact saved RIP)"| RESUME["main() — resume normal execution"]
-    PROC -.->|"Hijacked RET (saved RIP overwritten via memcpy)"| WIN["privileged_target() (force_align_arg_pointer)"]
-    WIN -->|"fflush + _exit(0)"| DONE["EVENT=HIJACKED_TO_PRIVILEGED_TARGET"]
-```
+A 72-byte input writes far enough to destroy the saved return address, so `vuln_stack` crashes with `SIGSEGV (11)` — while `fixed_stack` simply rejects every write at or past index 16.
 
 ---
 
@@ -144,26 +126,28 @@ stackflow-dsa-lab/
 │   │   ├── ExecQueue.hpp       # Template FIFO queue
 │   │   └── CallTree.hpp        # N-ary call-graph tree
 │   └── core/
-│       ├── Harness.hpp         # POSIX process isolation interface
-│       └── Visualizer.hpp      # ASCII rendering interface
+│       ├── Harness.hpp         # Runs a program in a child process
+│       └── Visualizer.hpp      # ASCII rendering
 ├── src/
-│   ├── dsa/                    # Implementations for all five structures
-│   └── core/
-│       ├── Harness.cpp         # fork/pipe/execv/poll/waitpid
-│       └── Visualizer.cpp      # Terminal rendering
+│   ├── dsa/                    # Implementations of all five structures
+│   ├── core/
+│   │   ├── Harness.cpp         # fork / pipe / execv / waitpid
+│   │   └── Visualizer.cpp      # Terminal rendering
+│   └── main.cpp                # Menu-driven lab
 ├── targets/
-│   ├── vuln_stack.cpp          # Intentionally vulnerable (-fno-stack-protector, -no-pie)
-│   ├── fixed_stack.cpp         # Protected (-fstack-protector-strong, -fPIE, FORTIFY)
-│   └── ret2win_lab.cpp         # Return-to-win exploit target
+│   ├── vuln_stack.cpp          # Intentionally vulnerable (-fno-stack-protector)
+│   └── fixed_stack.cpp         # Protected (-fstack-protector-strong, FORTIFY)
 ├── tests/
-│   └── test_dsa.cpp            # Unit tests for all five DSA structures
-├── .github/workflows/ci.yml    # GitHub Actions: build + test + mitigation checks
+│   └── test_dsa.cpp            # Unit tests for all five data structures
+├── .github/workflows/ci.yml
 └── Makefile
 ```
 
 ---
 
 ## Quick Start
+
+> **Requires Linux x86_64** (uses `fork`, `make`, `readelf`). On Windows, use **WSL** (`wsl --install`) or a Linux VM.
 
 ```bash
 git clone https://github.com/krnlbash/stackflow-dsa-lab.git
@@ -172,11 +156,24 @@ make all && make test
 ./bin/dsa_lab
 ```
 
-For deterministic classroom stack addresses (disables ASLR):
+For stable, repeatable memory addresses during a demo (disables ASLR for this run):
 
 ```bash
 setarch $(uname -m) -R ./bin/dsa_lab
 ```
+
+The menu:
+
+```
+[1] Run Full Demo (Buffer Overflow + telemetry for all 5 structures)
+[2] Buffer Overflow & Stack-Protector Comparison (vuln_stack vs fixed_stack)
+[3] Snapshot History Browser (Doubly-Linked List cursor)
+[4] Pure Data-Structure Walkthrough (all 5 structures, no child processes)
+[5] View Data-Structure Operations Telemetry Table
+[0] Exit
+```
+
+Option **[4]** is the easiest place to start — it demonstrates all five structures on their own, with no child processes involved.
 
 ---
 
@@ -185,29 +182,19 @@ setarch $(uname -m) -R ./bin/dsa_lab
 ### Build & Unit Tests
 
 ```bash
-make all    # Builds dsa_lab, vuln_stack, fixed_stack, ret2win_lab, test_dsa
-make test   # Runs all 5 DSA unit test suites
+make all    # Builds dsa_lab, vuln_stack, fixed_stack, test_dsa
+make test   # Runs the unit tests for all 5 data structures
 ```
 
-### Verify ELF Compiler Mitigations
+### Verify Compiler Mitigations
 
 ```bash
 make check-mitigations
 ```
 
 Expected results:
-- `bin/fixed_stack` — `__stack_chk_fail` present (`-fstack-protector-strong`), `ET_DYN` PIE (`-fPIE -pie`), `-D_FORTIFY_SOURCE=2`
-- `bin/vuln_stack` & `bin/ret2win_lab` — no stack canary (`-fno-stack-protector`), `ET_EXEC` non-PIE (`-no-pie`)
-
-### Optional GDB Stack Inspection
-
-```bash
-gdb -q ./bin/ret2win_lab
-(gdb) break process_packet
-(gdb) run --probe
-(gdb) info frame
-(gdb) x/8gx $rsp
-```
+- `bin/fixed_stack` — stack canary present (`__stack_chk_fail`, from `-fstack-protector-strong`) and built as a PIE (`-fPIE -pie`).
+- `bin/vuln_stack` — **no** stack canary (`-fno-stack-protector`).
 
 ---
 
@@ -215,12 +202,12 @@ gdb -q ./bin/ret2win_lab
 
 | Document | Contents |
 |---|---|
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System V AMD64 stack frame mechanics, `force_align_arg_pointer`, POSIX isolation internals |
-| [docs/DSA_DESIGN.md](docs/DSA_DESIGN.md) | DSA justification, viva-ready pseudocode, Big-O derivations, edge-case test matrix |
-| [docs/VIVA_GUIDE.md](docs/VIVA_GUIDE.md) | Projector demo script and 10 technical instructor Q&As |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How a buffer overflow corrupts memory, and how the child-process isolation works |
+| [docs/DSA_DESIGN.md](docs/DSA_DESIGN.md) | Why each data structure was chosen, viva-ready pseudocode, Big-O, test matrix |
+| [docs/VIVA_GUIDE.md](docs/VIVA_GUIDE.md) | 3-person demo script and viva question/answer prep |
 
 ---
 
 ## Educational Use Notice
 
-All intentionally vulnerable binaries (`bin/vuln_stack`, `bin/ret2win_lab`) are self-contained academic artifacts compiled for isolated offline learning and defensive security education. Do not deploy vulnerable patterns in production systems. Licensed under the [MIT License](LICENSE).
+The vulnerable program (`bin/vuln_stack`) is a small, self-contained teaching artifact for learning about memory safety in an isolated, offline setting. Do not reuse vulnerable patterns like unchecked `strcpy` in real software. Licensed under the [MIT License](LICENSE).

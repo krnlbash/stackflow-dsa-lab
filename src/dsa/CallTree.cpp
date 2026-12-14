@@ -15,7 +15,7 @@ CallNode* CallTree::set_root(const string& func_name,
                              uintptr_t address,
                              const string& edge_note) {
     clear();
-    root_ = new CallNode(func_name, address, false, edge_note);
+    root_ = new CallNode(func_name, address, edge_note);
     node_count_ = 1;
     return root_;
 }
@@ -23,7 +23,6 @@ CallNode* CallTree::set_root(const string& func_name,
 CallNode* CallTree::add_call(CallNode* parent,
                              const string& func_name,
                              uintptr_t address,
-                             bool is_hijacked_edge,
                              const string& edge_note) {
     if (parent == nullptr) {
         if (root_ == nullptr) {
@@ -31,7 +30,7 @@ CallNode* CallTree::add_call(CallNode* parent,
         }
         return nullptr;  // caller must supply an explicit parent when root exists
     }
-    CallNode* child = new CallNode(func_name, address, is_hijacked_edge, edge_note);
+    CallNode* child = new CallNode(func_name, address, edge_note);
     parent->children.push_back(child);
     ++node_count_;
     return child;
@@ -82,9 +81,6 @@ void CallTree::dfs_render(const CallNode* node,
     ostringstream oss;
     if (!is_root) {
         oss << prefix << (is_last ? "└── " : "├── ");
-    }
-    if (node->is_hijacked_edge) {
-        oss << "[HIJACKED EDGE] ";
     }
     oss << node->func_name << " @ 0x" << hex << node->address << dec;
     if (!node->edge_note.empty()) {
