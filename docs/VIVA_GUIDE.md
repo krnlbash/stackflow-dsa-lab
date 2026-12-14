@@ -100,6 +100,9 @@ So a crash is contained. The overflow happens in the child process; when the chi
 **Q14. Why use `setarch $(uname -m) -R` in the demo?**
 It turns off ASLR (address randomisation) for that run, so the printed addresses stay the same each time and are easier to compare on the projector. It is only for a clean demo, not part of the overflow itself.
 
+**Q15. Did the overflow ever corrupt a variable you didn't plan for? (good point to raise yourselves)**
+Yes. The 72-byte input is long enough to run past the buffer, `auth_flag`, and `canary_guard` and keep going — far enough to overwrite the vulnerable program's own `input_len` local variable. At first that made the *reported* input length print as a nonsensical `4702111234474983745`, which is simply `0x4141414141414141` — eight `A` (`0x41`) bytes. That is a textbook demonstration of the real danger: an overflow corrupts **whatever** happens to sit next to the buffer in memory, not only the variables you set out to show. We then changed the lab so the displayed length always comes from the harness (which already knows the true size it sent), while the byte map still shows the corruption clearly. Takeaway line for the viva: *"the length looked absurd because the overflow had overwritten the length variable itself — that's exactly why unchecked copies are dangerous."*
+
 ---
 
 ## Part 4 — "Explain this code" prompts
