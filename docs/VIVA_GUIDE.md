@@ -4,7 +4,7 @@ This project is a **Data Structures & Algorithms** project. The star of the viva
 
 ---
 
-## Part 1 — Demo Script for 3 Presenters (8–10 minutes)
+## Part 1 — Demo Script for 4 Presenters (12–14 minutes)
 
 Run the lab with stable addresses so the numbers don't change between runs:
 
@@ -13,19 +13,23 @@ make all && make test
 setarch $(uname -m) -R ./bin/dsa_lab
 ```
 
-### Presenter 1 — The Data Structures (Option 4) · ~3 min
+### Presenter 1 — Intro & Linear Structures: Array, Stack, Queue (Option 4) · ~3 min
+- Open with the framing: this is a **Data Structures & Algorithms project** — five structures built from scratch; the security demo is what we *use* them for.
 - Run `make test` first and point out all five suites print `[PASS]`.
-- In the lab, pick **`[4] Pure Data-Structure Walkthrough`**. It shows all five structures on their own, with no child processes.
-- Walk through each one as it prints:
-  - `FixedArray<char, 8>` — `write_checked(8, ...)` is rejected because `8 >= 8`.
-  - `ExecQueue` — three events enqueued at the rear, dequeued from the front (FIFO).
-  - `CallStack` — push three frames, pop them in reverse order (LIFO).
-  - `SnapshotList` — step forward and backward with the cursor, then scan for the first corrupted frame.
-  - `CallTree` — the ASCII call graph and a DFS lookup of a function by name.
+- In the lab, pick **`[4] Pure Data-Structure Walkthrough`** and narrate the first three (the linear structures):
+  - `FixedArray<char, 8>` — contiguous storage; `write_checked(8, ...)` is rejected because `8 >= 8`. (This one bounds check is the hero of Presenter 3's demo.)
+  - `CallStack` — push three frames, pop them in reverse order (**LIFO**; `O(1)` push/pop via a single `top_` pointer).
+  - `ExecQueue` — three events enqueued at the rear, dequeued from the front (**FIFO**; `O(1)` via `front_` / `rear_` pointers).
 
-### Presenter 2 — The Buffer Overflow Demo (Option 2) · ~3 min
+### Presenter 2 — Linked & Tree Structures: List, Tree + History Browser (Options 4 & 3) · ~3.5 min
+- Stay on the **`[4]`** walkthrough and take the two pointer-heavy structures:
+  - `SnapshotList` — a **doubly-linked list**; step the cursor forward and backward (`prev` pointers make `step_backward()` `O(1)`), then scan for the first corrupted frame (`O(n)`).
+  - `CallTree` — an **N-ary tree** (`vector<CallNode*> children`); show the ASCII call graph and a pre-order **DFS** lookup of a function by name.
+- Then pick **`[3] Snapshot History Browser`** to show that same doubly-linked list live: `n` / `p` move the cursor forward and back, `f` jumps to the first corrupted frame (`O(n)` scan).
+
+### Presenter 3 — The Buffer Overflow in Action (Option 2) · ~3 min
 - Pick **`[2] Buffer Overflow & Stack-Protector Comparison`**.
-- Explain that each input is run twice: once against `vuln_stack` (unchecked `strcpy`) and once against `fixed_stack` (our `FixedArray` bounds check).
+- Explain that each input is run twice: once against `vuln_stack` (unchecked `strcpy`) and once against `fixed_stack` (Presenter 1's `FixedArray` bounds check).
 - Walk through the five escalating inputs:
   - **9B / 15B** — fits inside the 16-byte buffer; everything stays `INTACT`.
   - **20B** — overflows into `auth_flag` (`0x00000000` → `0x41414141`).
@@ -33,26 +37,30 @@ setarch $(uname -m) -R ./bin/dsa_lab
   - **72B** — overwrites the saved return address → `vuln_stack` crashes with `SIGSEGV (11)`.
   - In every case, `fixed_stack` says `BLOCKED_BY_BOUNDS_CHECK` and exits cleanly (exit code 2).
 
-### Presenter 3 — History Browser, Mitigations & Telemetry (Options 3 & 5) · ~3 min
-- Pick **`[3] Snapshot History Browser`**. Use `n` / `p` to move the doubly-linked-list cursor forward and back, then `f` to jump to the first corrupted frame (`O(n)` scan).
-- Back out, pick **`[5] Telemetry Table`** to show the live operation counts for all five structures and their Big-O.
-- In a terminal, run `make check-mitigations` to show that `fixed_stack` has a stack canary and `vuln_stack` does not.
+### Presenter 4 — Defences, Telemetry & Wrap-up (Option 5 + terminal) · ~3 min
+- In a terminal, run `make check-mitigations` to show `fixed_stack` has a **stack canary** (and PIE) while `vuln_stack` does not.
+- Explain the two safety nets that let the demo run cleanly: each target runs in its own child process (`fork`), so a crash is contained in the child; and `setarch -R` turns off ASLR just for this run so the addresses stay stable on the projector.
+- Raise the **`input_len` corruption** story (Q15) as your own "gotcha": the 72-byte input ran past the buffer and overwrote the program's *own* length variable — exactly why unchecked copies are dangerous.
+- Close on **`[5] Telemetry Table`** — the live operation counts and Big-O for all five structures — tying the security demo back to the data structures the project is really about, then lead into Q&A.
 
 ---
 
 ## Part 2 — Who Owns What (so everyone can answer anything)
 
-Each person should be the "owner" of their part, **but** all three should be able to answer the basic DSA questions, because that is what the course is about.
+Each person should be the "owner" of their part, **but** all four should be able to answer the basic DSA questions, because that is what the course is about.
 
 | Presenter | Must be able to explain cold |
 |---|---|
-| 1 | All five data structures: what each is, its Big-O, and why we chose it |
-| 2 | How `strcpy` overflows the buffer; why `vuln_stack` crashes and `fixed_stack` doesn't |
-| 3 | Doubly-linked list traversal; what a stack canary is; what the telemetry counters mean |
+| 1 | `FixedArray` (bounds check), `CallStack` (LIFO, `O(1)`), `ExecQueue` (FIFO, `O(1)`) — plus the one-line framing of the project |
+| 2 | `SnapshotList` (doubly-linked, forward/back, `find_first_corruption`), `CallTree` (N-ary, DFS, safe deletion), and why the copy operations are deleted |
+| 3 | How `strcpy` overflows the buffer; the escalation; why `vuln_stack` crashes and `fixed_stack` doesn't |
+| 4 | Stack canary + PIE, `fork` crash isolation, ASLR / `setarch`, the telemetry counters, and the `input_len` corruption story |
 
 ---
 
 ## Part 3 — Viva Questions & Answers
+
+*Rough ownership: **Q1–Q2, Q4 → P1** · **Q3, Q5–Q8 → P2** · **Q9–Q11 → P3** · **Q12–Q15 → P4**. But everyone should know all five structures and their Big-O cold — that is the core of the course.*
 
 ### Data Structures (the core of the viva)
 

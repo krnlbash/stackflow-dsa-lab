@@ -62,11 +62,12 @@ The 72B crash is **expected** — the lab runs each target in a child process (`
 
 ---
 
-## Suggested 3-person split (≈10 min)
+## Suggested 4-person split (≈12–14 min)
 
-1. **Person 1** — `make test` + option `4` (explain the five data structures).
-2. **Person 2** — option `2` (walk the overflow, `vuln` vs `fixed`).
-3. **Person 3** — option `3` (list traversal) + option `5` + `make check-mitigations`.
+1. **Person 1** — framing + `make test` + option `4`: the **linear** structures (`FixedArray`, `CallStack`, `ExecQueue`).
+2. **Person 2** — option `4` continued: the **pointer** structures (`SnapshotList`, `CallTree`) + option `3` (history browser).
+3. **Person 3** — option `2`: walk the overflow escalation, `vuln` vs `fixed`.
+4. **Person 4** — `make check-mitigations` (canary/PIE) + option `5` (telemetry) + the `fork` / ASLR / `input_len` wrap-up.
 
 Everyone should be able to explain all five structures and their Big-O — that is the core of a DSA viva.
 

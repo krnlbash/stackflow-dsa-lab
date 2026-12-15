@@ -204,7 +204,7 @@ Expected results:
 |---|---|
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How a buffer overflow corrupts memory, and how the child-process isolation works |
 | [docs/DSA_DESIGN.md](docs/DSA_DESIGN.md) | Why each data structure was chosen, viva-ready pseudocode, Big-O, test matrix |
-| [docs/VIVA_GUIDE.md](docs/VIVA_GUIDE.md) | 3-person demo script and viva question/answer prep |
+| [docs/VIVA_GUIDE.md](docs/VIVA_GUIDE.md) | 4-person demo script and viva question/answer prep |
 
 ---
 
