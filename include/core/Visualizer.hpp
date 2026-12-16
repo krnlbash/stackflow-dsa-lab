@@ -2,7 +2,6 @@
 
 #include "common.hpp"
 #include "dsa/CallStack.hpp"
-#include "dsa/CallTree.hpp"
 #include "dsa/ExecQueue.hpp"
 #include "dsa/SnapshotList.hpp"
 
@@ -21,8 +20,6 @@ struct DsaTelemetryStats {
     size_t snapshot_traversals = 0;
     size_t payload_enqueued = 0;
     size_t payload_dequeued = 0;
-    size_t call_tree_nodes = 0;
-    size_t call_tree_dfs_visits = 0;
 };
 
 class Visualizer {
@@ -30,7 +27,6 @@ public:
     static void print_banner();
     static void render_frame_snapshot(const FrameSnapshot& snap);
     static void render_call_stack(const CallStack& stack);
-    static void render_call_tree(const CallTree& tree);
     static void render_dsa_telemetry(const DsaTelemetryStats& stats);
     static void run_pure_dsa_walkthrough();
 };

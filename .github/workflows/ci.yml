@@ -17,16 +17,13 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y g++ make binutils
+          sudo apt-get install -y g++ make
 
-      - name: Build binaries
+      - name: Build
         run: make all
 
       - name: Run DSA unit tests
         run: make test
 
-      - name: Verify ELF mitigations
-        run: make check-mitigations
-
-      - name: Run non-interactive lab smoke test
-        run: printf "1\n0\n" | setarch $(uname -m) -R ./bin/dsa_lab
+      - name: Non-interactive lab smoke test
+        run: printf "1\n0\n" | ./bin/dsa_lab

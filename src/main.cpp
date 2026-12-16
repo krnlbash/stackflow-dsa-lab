@@ -1,8 +1,7 @@
 #include "common.hpp"
-#include "core/Harness.hpp"
+#include "core/OverflowDemo.hpp"
 #include "core/Visualizer.hpp"
 #include "dsa/CallStack.hpp"
-#include "dsa/CallTree.hpp"
 #include "dsa/ExecQueue.hpp"
 #include "dsa/FixedArray.hpp"
 #include "dsa/SnapshotList.hpp"
@@ -10,7 +9,6 @@
 #include <cctype>
 #include <iostream>
 #include <string>
-#include <unistd.h>
 #include <utility>
 #include <vector>
 
@@ -27,22 +25,8 @@ struct LabState {
     CallStack call_stack;
     SnapshotList snapshots;
     ExecQueue<TestPayload> payload_queue;
-    CallTree call_tree;
     int next_test_id = 1;
 };
-
-// Finds a target binary in ./bin/ (normal build) or the current directory.
-string resolve_bin(const string& name) {
-    const string from_root = "./bin/" + name;
-    if (::access(from_root.c_str(), X_OK) == 0) {
-        return from_root;
-    }
-    const string from_bin = "./" + name;
-    if (::access(from_bin.c_str(), X_OK) == 0) {
-        return from_bin;
-    }
-    return from_root;
-}
 
 // Reads one line from stdin and trims surrounding whitespace.
 string read_line_trimmed() {
@@ -72,54 +56,42 @@ DsaTelemetryStats collect_stats(const LabState& state) {
     stats.snapshot_traversals = state.snapshots.traversal_ops();
     stats.payload_enqueued = state.payload_queue.total_enqueued();
     stats.payload_dequeued = state.payload_queue.total_dequeued();
-    stats.call_tree_nodes = state.call_tree.node_count();
-    stats.call_tree_dfs_visits = state.call_tree.dfs_visits();
     return stats;
 }
 
-// The main security demo: feed a series of increasingly long inputs to the
-// vulnerable program and the protected program, and compare what happens.
+// The main demo: feed a series of increasingly long inputs to the unsafe copy
+// and the bounds-checked copy, and compare what happens. Everything runs
+// in-process; no exploit is performed and nothing can crash the lab.
 void run_overflow_demo(LabState& state) {
-    cout << "\n>>> BUFFER OVERFLOW & STACK-PROTECTOR COMPARISON (vuln_stack vs fixed_stack)\n";
+    cout << "\n>>> BUFFER OVERFLOW DEMO  (unchecked copy vs bounds-checked copy)\n";
 
-    // Model the call path of the vulnerable program using the CallStack (LIFO)
-    // and the CallTree (N-ary graph). This is just an illustration of which
-    // functions are active when the overflow happens -- no exploit is performed.
+    // Model the call path using the CallStack (LIFO). This just shows which
+    // functions are active when the overflow happens.
     state.call_stack.clear();
-    StackFrame main_frame{"main", 0x7fffffffe140, 0x7fffffffe180, 0x401000, 0};
-    StackFrame run_frame{"run_frame", 0x7fffffffe100, 0x7fffffffe140, 0x401050, 16};
+    StackFrame main_frame{"main", 0, 0, 0, 0};
+    StackFrame run_frame{"run_frame", 0, 0, 0, 16};
     state.call_stack.push_frame(main_frame);
     state.call_stack.push_frame(run_frame);
 
-    CallNode* root = state.call_tree.set_root("main", 0x401000, "program entry");
-    CallNode* rf = state.call_tree.add_call(root, "run_frame", 0x401050, "char buffer[16]");
-    state.call_tree.add_call(rf, "strcpy", 0x401090, "unchecked copy into buffer");
-    state.call_tree.add_call(rf, "print_telemetry", 0x4010d0, "emit KEY=VALUE lines");
-
-    cout << "\n  Call path of the vulnerable program (modelled with CallStack + CallTree):";
+    cout << "\n  Call path of the demo (modelled with the CallStack):";
     Visualizer::render_call_stack(state.call_stack);
-    Visualizer::render_call_tree(state.call_tree);
 
     // Queue the escalating test inputs in FIFO order.
     const vector<pair<string, string>> cases = {
         {"Benign 9B input", "HELLO_DSA"},
-        {"Boundary 15B input (15 chars + NUL)", string(15, 'B')},
-        {"20B overflow (auth_flag overwrite)", string(20, 'A')},
-        {"24B overflow (auth_flag + canary)", string(24, 'A')},
-        {"72B smash (return address -> SIGSEGV)", string(72, 'A')},
+        {"Boundary 15B input", string(15, 'B')},
+        {"20B overflow (auth_flag overwritten)", string(20, 'A')},
+        {"24B overflow (auth_flag + canary_guard)", string(24, 'A')},
     };
 
-    for (size_t i = 0; i < cases.size(); ++i) {
+    for (const auto& c : cases) {
         TestPayload p;
         p.id = state.next_test_id++;
-        p.label = cases[i].first;
-        p.data = cases[i].second;
+        p.label = c.first;
+        p.data = c.second;
         p.is_hex_mode = false;
         state.payload_queue.enqueue(p);
     }
-
-    const string vuln_bin = resolve_bin("vuln_stack");
-    const string fixed_bin = resolve_bin("fixed_stack");
 
     TestPayload current_payload;
     while (state.payload_queue.dequeue(current_payload)) {
@@ -129,10 +101,8 @@ void run_overflow_demo(LabState& state) {
 
         // Pre-check the input with FixedArray<char, 16> to show O(1) bounds checking.
         bool local_ok = true;
-        for (size_t j = 0; j <= current_payload.data.size(); ++j) {
-            const char ch =
-                (j < current_payload.data.size()) ? current_payload.data[j] : '\0';
-            if (!state.validator_buf.write_checked(j, ch)) {
+        for (size_t j = 0; j < current_payload.data.size(); ++j) {
+            if (!state.validator_buf.write_checked(j, current_payload.data[j])) {
                 local_ok = false;
                 break;
             }
@@ -142,13 +112,11 @@ void run_overflow_demo(LabState& state) {
              << " | cumulative bounds_checks=" << state.validator_buf.bounds_checks()
              << "\n";
 
-        FrameSnapshot vuln_snap =
-            Harness::execute_stack_test(vuln_bin, "vuln_stack", current_payload);
+        FrameSnapshot vuln_snap = run_vuln_frame(current_payload);
         state.snapshots.append(vuln_snap);
         Visualizer::render_frame_snapshot(vuln_snap);
 
-        FrameSnapshot fixed_snap =
-            Harness::execute_stack_test(fixed_bin, "fixed_stack", current_payload);
+        FrameSnapshot fixed_snap = run_fixed_frame(current_payload);
         state.snapshots.append(fixed_snap);
         Visualizer::render_frame_snapshot(fixed_snap);
     }
@@ -200,10 +168,10 @@ void run_snapshot_browser(LabState& state) {
 
 void print_menu() {
     cout << "\n==================== MAIN MENU ====================\n"
-         << "  [1] Run Full Demo (Buffer Overflow + Telemetry for all 5 structures)\n"
-         << "  [2] Buffer Overflow & Stack-Protector Comparison (vuln_stack vs fixed_stack)\n"
+         << "  [1] Run Full Demo (Buffer Overflow + Telemetry for all 4 structures)\n"
+         << "  [2] Buffer Overflow Demo (unchecked copy vs bounds-checked copy)\n"
          << "  [3] Snapshot History Browser (Doubly-Linked List cursor)\n"
-         << "  [4] Pure Data-Structure Walkthrough (all 5 structures, no child processes)\n"
+         << "  [4] Pure Data-Structure Walkthrough (all 4 structures)\n"
          << "  [5] View Data-Structure Operations Telemetry Table\n"
          << "  [0] Exit\n"
          << "Select option> ";

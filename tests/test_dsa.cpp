@@ -1,6 +1,5 @@
 #include "common.hpp"
 #include "dsa/CallStack.hpp"
-#include "dsa/CallTree.hpp"
 #include "dsa/ExecQueue.hpp"
 #include "dsa/FixedArray.hpp"
 #include "dsa/SnapshotList.hpp"
@@ -236,50 +235,6 @@ void test_exec_queue() {
     cout << "[PASS] test_exec_queue\n";
 }
 
-void test_call_tree() {
-    {
-        CallTree tree;
-        CallNode* root_node = tree.set_root("_start", 0x401000, "entry");
-        CallNode* main_n = tree.add_call(root_node, "main", 0x401080);
-
-        // Multi-branch N-ary insertion with deep leaf nodes.
-        CallNode* init_n = tree.add_call(main_n, "init_config", 0x4010a0);
-        tree.add_call(init_n, "load_policy", 0x4010c0, "branch-1 leaf");
-
-        CallNode* proc_n = tree.add_call(main_n, "process_packet", 0x401120);
-        CallNode* parse_n = tree.add_call(proc_n, "parse_header", 0x401140);
-        tree.add_call(parse_n, "deep_checksum_leaf", 0x401160, "deep leaf");
-        tree.add_call(proc_n, "send_response", 0x401190, "branch-2 leaf");
-
-        assert(tree.node_count() == 8);
-
-        // Pre-order DFS lookup of a deep leaf node.
-        CallNode* deep_leaf = tree.find_function("deep_checksum_leaf");
-        assert(deep_leaf != nullptr);
-        assert(deep_leaf->address == 0x401160ULL);
-
-        CallNode* branch2 = tree.find_function("send_response");
-        assert(branch2 != nullptr && branch2->address == 0x401190ULL);
-
-        // Missing function returns nullptr safely.
-        assert(tree.find_function("nonexistent_symbol") == nullptr);
-
-        const string rendered = tree.render_ascii();
-        assert(rendered.find("_start") != string::npos);
-        assert(rendered.find("deep_checksum_leaf") != string::npos);
-        assert(rendered.find("send_response") != string::npos);
-        assert(tree.dfs_visits() > 0);
-
-        // Explicit clear() verifies post-order subtree deletion.
-        tree.clear();
-        assert(tree.root() == nullptr);
-        assert(tree.node_count() == 0);
-        assert(tree.find_function("main") == nullptr);
-    }
-
-    cout << "[PASS] test_call_tree\n";
-}
-
 }  // namespace
 
 int main() {
@@ -287,7 +242,6 @@ int main() {
     test_call_stack();
     test_snapshot_list();
     test_exec_queue();
-    test_call_tree();
-    cout << "[PASS] All 5 custom C++17 DSA unit test suites passed.\n";
+    cout << "[PASS] All 4 custom C++17 DSA unit test suites passed.\n";
     return 0;
 }

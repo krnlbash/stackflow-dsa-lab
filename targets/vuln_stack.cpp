@@ -1,71 +1,69 @@
-#include "common.hpp"
+#include "core/OverflowDemo.hpp"
 
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
 
-using namespace std;
+namespace stackflow {
 
 namespace {
 
-// packed prevents compiler padding between buffer[16] and auth_flag, ensuring
-// the memory layout shown in the README and visualizer is accurate on x86_64.
-struct __attribute__((packed)) FrameContext {
+// The 16-byte buffer and the two values that sit right after it in memory.
+// tail[] is spare headroom so the demo inputs can never run past this struct,
+// which is what keeps the whole demonstration safe to run.
+struct FrameContext {
     char buffer[16];
     uint32_t auth_flag;
     uint32_t canary_guard;
+    uint8_t tail[32];
 };
-
-unsigned long long to_addr(const void* ptr) {
-    return static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(ptr));
-}
-
-__attribute__((noinline)) void run_frame(const char* input) {
-    FrameContext ctx{};
-    memset(ctx.buffer, 0, sizeof(ctx.buffer));
-    ctx.auth_flag = 0x00000000U;
-    ctx.canary_guard = stackflow::kDefaultCanaryMagic;
-
-    const size_t input_len = strlen(input);
-
-    // Intentional unchecked copy: overflows buffer[16] upward into auth_flag and canary_guard.
-    strcpy(ctx.buffer, input);
-    asm volatile("" : : "r"(&ctx) : "memory");
-
-    const char* status = "INTACT";
-    if (ctx.auth_flag != 0U && ctx.canary_guard != stackflow::kDefaultCanaryMagic) {
-        status = "OVERFLOW_CORRUPTED";
-    } else if (ctx.auth_flag != 0U) {
-        status = "AUTH_BYPASSED";
-    } else if (ctx.canary_guard != stackflow::kDefaultCanaryMagic) {
-        status = "CANARY_CORRUPTED";
-    }
-
-    printf("ADDR_BUFFER=0x%llx\n", to_addr(ctx.buffer));
-    printf("ADDR_FLAG=0x%llx\n", to_addr(&ctx.auth_flag));
-    printf("ADDR_CANARY=0x%llx\n", to_addr(&ctx.canary_guard));
-    printf("VAL_FLAG=0x%08x\n", ctx.auth_flag);
-    printf("VAL_CANARY=0x%08x\n", ctx.canary_guard);
-    printf("INPUT_LEN=%zu\n", input_len);
-
-    printf("RAW_BYTES=");
-    const uint8_t* raw = reinterpret_cast<const uint8_t*>(&ctx);
-    for (size_t i = 0; i < sizeof(FrameContext); ++i) {
-        printf("%02x", static_cast<unsigned>(raw[i]));
-    }
-    printf("\n");
-    printf("STATUS=%s\n", status);
-    fflush(stdout);
-}
 
 }  // namespace
 
-int main(int argc, char* argv[]) {
-    if (argc < 2) {
-        fprintf(stderr, "Usage: %s <payload_string>\n", argv[0]);
-        return 1;
+FrameSnapshot run_vuln_frame(const TestPayload& payload) {
+    FrameContext ctx{};
+    std::memset(&ctx, 0, sizeof(ctx));
+    ctx.auth_flag = 0x00000000U;
+    ctx.canary_guard = kDefaultCanaryMagic;
+
+    const std::string& input = payload.data;
+    const size_t input_len = input.size();
+
+    // Unchecked copy: this writes one byte per character with NO check that the
+    // index stays inside buffer[16]. When the input is longer than 16 bytes the
+    // extra bytes spill over into auth_flag, and then into canary_guard.
+    char* dst = ctx.buffer;
+    for (size_t i = 0; i < input_len; ++i) {
+        dst[i] = input[i];
     }
-    run_frame(argv[1]);
-    return 0;
+
+    const char* status = "INTACT";
+    if (ctx.auth_flag != 0U && ctx.canary_guard != kDefaultCanaryMagic) {
+        status = "OVERFLOW_CORRUPTED";
+    } else if (ctx.auth_flag != 0U) {
+        status = "AUTH_BYPASSED";
+    } else if (ctx.canary_guard != kDefaultCanaryMagic) {
+        status = "CANARY_CORRUPTED";
+    }
+
+    FrameSnapshot snap;
+    snap.test_id = payload.id;
+    snap.target_name = "vuln_stack";
+    snap.input_length = input_len;
+    snap.buffer_addr = reinterpret_cast<uintptr_t>(&ctx.buffer);
+    snap.flag_addr = reinterpret_cast<uintptr_t>(&ctx.auth_flag);
+    snap.canary_addr = reinterpret_cast<uintptr_t>(&ctx.canary_guard);
+    snap.auth_flag_val = ctx.auth_flag;
+    snap.canary_val = ctx.canary_guard;
+    snap.exit_code = 0;
+    snap.crash_signal = 0;
+    snap.status = status;
+
+    // First 24 bytes = buffer[16] + auth_flag[4] + canary_guard[4], for the hex view.
+    const uint8_t* raw = reinterpret_cast<const uint8_t*>(&ctx);
+    snap.raw_frame_bytes.assign(raw, raw + 24);
+
+    return snap;
 }
+
+}  // namespace stackflow

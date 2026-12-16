@@ -2,7 +2,6 @@
 #include "dsa/FixedArray.hpp"
 
 #include <cctype>
-#include <csignal>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
@@ -54,26 +53,13 @@ string format_ascii_chunk(const vector<uint8_t>& raw, size_t offset) {
     return out;
 }
 
-string signal_label(int sig) {
-    if (sig == 0) {
-        return "None";
-    }
-    if (sig == SIGSEGV) {
-        return "SIGSEGV (11)";
-    }
-    if (sig == SIGABRT) {
-        return "SIGABRT (6)";
-    }
-    return "Signal " + to_string(sig);
-}
-
 }  // namespace
 
 void Visualizer::print_banner() {
     cout << "\n"
          << "+------------------------------------------------------------------------------+\n"
-         << "|  STACKFLOW DSA LAB  |  Linux x86_64 Memory Safety & Control-Flow Visualizer |\n"
-         << "|  Author: Muhammad Abdullah Maaz (@krnlbash)  |  ABI: System V AMD64          |\n"
+         << "|  STACKFLOW DSA LAB                                                            |\n"
+         << "|  Four from-scratch data structures + a safe buffer-overflow demonstration    |\n"
          << "+------------------------------------------------------------------------------+\n";
 }
 
@@ -82,11 +68,9 @@ void Visualizer::render_frame_snapshot(const FrameSnapshot& snap) {
     cout << "| SNAPSHOT #" << left << setw(3) << snap.test_id
          << " | Target: " << setw(14) << snap.target_name
          << " | InputLen: " << setw(4) << snap.input_length
-         << " | Exit: " << setw(3) << snap.exit_code
-         << " | Sig: " << setw(19) << signal_label(snap.crash_signal) << "|\n";
-    cout << "| Status: " << setw(86) << snap.status << "|\n";
+         << " | Result: " << setw(31) << snap.status << "|\n";
     cout << "+--------+--------------------+--------------+------+------------------+------------------------+\n";
-    cout << "| Offset | Virtual Address    | Bytes (LE)   | text | Field            | Integrity              |\n";
+    cout << "| Offset | Address            | Bytes (LE)   | text | Field            | Integrity              |\n";
     cout << "+--------+--------------------+--------------+------+------------------+------------------------+\n";
 
     struct RowMeta {
@@ -99,12 +83,12 @@ void Visualizer::render_frame_snapshot(const FrameSnapshot& snap) {
     const string canary_status =
         (snap.canary_val == kDefaultCanaryMagic)
             ? "OK (0xcafebabe)"
-            : ("CORRUPTED (" + format_hex32(snap.canary_val) + ")!");
+            : ("OVERWRITTEN (" + format_hex32(snap.canary_val) + ")");
 
     const string flag_status =
         (snap.auth_flag_val == 0U)
             ? "OK (0x00000000)"
-            : ("HIJACKED (" + format_hex32(snap.auth_flag_val) + ")!");
+            : ("OVERWRITTEN (" + format_hex32(snap.auth_flag_val) + ")");
 
     const string buf_status =
         (snap.status == "BLOCKED_BY_BOUNDS_CHECK")
@@ -134,30 +118,25 @@ void Visualizer::render_frame_snapshot(const FrameSnapshot& snap) {
              << " | " << setw(22) << r.integrity << " |\n";
     }
     cout << "+--------+--------------------+--------------+------+------------------+------------------------+\n";
-    cout << "  (High Address +0x14 at top -> Low Address +0x00 at bottom; writes grow upward)\n";
+    cout << "  (buffer[16] at the bottom; the two fields that sit right after it are at the top)\n";
 }
 
 void Visualizer::render_call_stack(const CallStack& stack) {
     const vector<StackFrame> frames = stack.snapshot_top_to_bottom();
-    cout << "\n=== ACTIVE LIFO CALL STACK (Depth: " << frames.size() << ") ===\n";
+    cout << "\n=== CALL STACK (LIFO, depth " << frames.size() << ") ===\n";
     if (frames.empty()) {
         cout << "  (empty)\n";
         return;
     }
     for (size_t i = 0; i < frames.size(); ++i) {
         const StackFrame& f = frames[i];
-        cout << "  [" << i << "] Frame: " << f.function_name
-             << " (buf_cap=" << f.buffer_capacity << "B)"
-             << " | RBP=" << format_hex_ptr(f.rbp_address)
-             << " | saved_RBP=" << format_hex_ptr(f.saved_rbp)
-             << "\n      return_address=" << format_hex_ptr(f.saved_rip)
-             << "\n";
+        cout << "  [" << i << "] " << f.function_name;
+        if (f.buffer_capacity > 0) {
+            cout << "  (local buffer: " << f.buffer_capacity << "B)";
+        }
+        cout << "\n";
     }
-}
-
-void Visualizer::render_call_tree(const CallTree& tree) {
-    cout << "\n=== N-ARY CALL TREE (DFS Pre-Order Visualization) ===\n";
-    cout << tree.render_ascii();
+    cout << "  (top of the stack = most recently called function)\n";
 }
 
 void Visualizer::render_dsa_telemetry(const DsaTelemetryStats& stats) {
@@ -172,18 +151,16 @@ void Visualizer::render_dsa_telemetry(const DsaTelemetryStats& stats) {
          << setw(3) << stats.snapshot_count << " ops=" << setw(4) << stats.snapshot_traversals << " |\n"
          << "| 4. ExecQueue<T>   | Custom FIFO nodes    | Payload dispatch (FIFO order) | O(1) enq/deq  | payloads="
          << setw(7) << stats.payload_dequeued << " |\n"
-         << "| 5. CallTree       | N-ary tree + DFS     | Function call graph           | O(V) DFS      | nodes="
-         << setw(3) << stats.call_tree_nodes << " dfs=" << setw(4) << stats.call_tree_dfs_visits << " |\n"
          << "+-------------------+----------------------+-------------------------------+---------------+-------------------+\n";
 }
 
 void Visualizer::run_pure_dsa_walkthrough() {
     cout << "\n================================================================================\n"
-         << "  PURE DSA OPERATIONS & POINTER TRACE (In-Memory, Zero Child Processes)\n"
+         << "  PURE DSA OPERATIONS & POINTER TRACE (In-Memory)\n"
          << "================================================================================\n";
 
     // 1. FixedArray<char, 8>
-    cout << "\n[1/5] FixedArray<char, 8>  (O(1) Checked Indexing vs Raw Storage)\n";
+    cout << "\n[1/4] FixedArray<char, 8>  (O(1) Checked Indexing vs Raw Storage)\n";
     FixedArray<char, 8> arr;
     arr.fill('.');
     const bool ok0 = arr.write_checked(0, 'S');
@@ -202,7 +179,7 @@ void Visualizer::run_pure_dsa_walkthrough() {
     cout << "\"\n";
 
     // 2. ExecQueue<InstructionEvent>
-    cout << "\n[2/5] ExecQueue<InstructionEvent>  (O(1) Enqueue at rear_ / Dequeue at front_)\n";
+    cout << "\n[2/4] ExecQueue<InstructionEvent>  (O(1) Enqueue at rear_ / Dequeue at front_)\n";
     ExecQueue<InstructionEvent> trace_q;
     trace_q.enqueue({1, "CALL", 0x401010, "enter process_packet()"});
     trace_q.enqueue({2, "MOV", 0x401024, "load buffer pointer"});
@@ -223,37 +200,32 @@ void Visualizer::run_pure_dsa_walkthrough() {
     }
 
     // 3. CallStack
-    cout << "\n[3/5] CallStack  (O(1) LIFO Frame Push, Peek, and Pop)\n";
+    cout << "\n[3/4] CallStack  (O(1) LIFO Frame Push, Peek, and Pop)\n";
     CallStack stack;
-    StackFrame f1{"main", 0x7fffffffe100, 0x7fffffffe140, 0x401000, 0};
-    StackFrame f2{"process_packet", 0x7fffffffe0b0, 0x7fffffffe100, 0x401080, 32};
-    StackFrame f3{"helper_fn", 0x7fffffffe070, 0x7fffffffe0b0, 0x401120, 16};
+    StackFrame f1{"main", 0, 0, 0, 0};
+    StackFrame f2{"process_packet", 0, 0, 0, 32};
+    StackFrame f3{"helper_fn", 0, 0, 0, 16};
 
     stack.push_frame(f1);
-    cout << "  push_frame(main)           [O(1)] -> depth=" << stack.size()
-         << ", saved_rip=0x" << hex << f1.saved_rip << dec << "\n";
+    cout << "  push_frame(main)           [O(1)] -> depth=" << stack.size() << "\n";
     stack.push_frame(f2);
-    cout << "  push_frame(process_packet) [O(1)] -> depth=" << stack.size()
-         << ", saved_rip=0x" << hex << f2.saved_rip << dec << "\n";
+    cout << "  push_frame(process_packet) [O(1)] -> depth=" << stack.size() << "\n";
     stack.push_frame(f3);
-    cout << "  push_frame(helper_fn)      [O(1)] -> depth=" << stack.size()
-         << ", saved_rip=0x" << hex << f3.saved_rip << dec << "\n";
+    cout << "  push_frame(helper_fn)      [O(1)] -> depth=" << stack.size() << "\n";
 
     const StackFrame* top_ptr = stack.peek();
     if (top_ptr != nullptr) {
-        cout << "  peek() [O(1)] -> top=" << top_ptr->function_name
-             << ", saved_rip=0x" << hex << top_ptr->saved_rip << dec << "\n";
+        cout << "  peek() [O(1)] -> top=" << top_ptr->function_name << "\n";
     }
 
     StackFrame popped;
     while (stack.pop_frame(popped)) {
         cout << "  pop_frame() [O(1)] -> popped=" << popped.function_name
-             << ", saved_rip=0x" << hex << popped.saved_rip << dec
              << ", remaining depth=" << stack.size() << "\n";
     }
 
     // 4. SnapshotList
-    cout << "\n[4/5] SnapshotList  (O(1) Doubly-Linked prev/next Steps & O(n) Corruption Scan)\n";
+    cout << "\n[4/4] SnapshotList  (O(1) Doubly-Linked prev/next Steps & O(n) Corruption Scan)\n";
     SnapshotList history;
     FrameSnapshot s1;
     s1.test_id = 1;
@@ -298,28 +270,6 @@ void Visualizer::run_pure_dsa_walkthrough() {
              << " (" << first_bad->status << "), total traversal_ops="
              << history.traversal_ops() << "\n";
     }
-
-    // 5. CallTree
-    cout << "\n[5/5] CallTree  (N-ary Call Graph, O(V) Pre-Order DFS & ASCII Render)\n";
-    CallTree tree;
-    CallNode* main_node = tree.set_root("main", 0x401000, "entry");
-    CallNode* init_node = tree.add_call(main_node, "init_config", 0x401040, "setup");
-    tree.add_call(init_node, "load_rules", 0x401070, "leaf");
-    CallNode* proc_node = tree.add_call(main_node, "process_packet", 0x401100, "buf[32]");
-    tree.add_call(proc_node, "validate_len", 0x401140, "leaf");
-    tree.add_call(proc_node, "send_response", 0x401190, "leaf");
-
-    cout << tree.render_ascii();
-
-    const CallNode* found_leaf = tree.find_function("validate_len");
-    const CallNode* missing_fn = tree.find_function("missing_fn");
-    cout << "  find_function(\"validate_len\") [O(V)] -> "
-         << (found_leaf != nullptr ? "FOUND @ 0x" : "NOT FOUND")
-         << hex << (found_leaf != nullptr ? found_leaf->address : 0) << dec << "\n"
-         << "  find_function(\"missing_fn\")   [O(V)] -> "
-         << (missing_fn == nullptr ? "nullptr (clean miss)" : "FOUND") << "\n"
-         << "  Total nodes=" << tree.node_count()
-         << ", total DFS visits=" << tree.dfs_visits() << "\n";
 }
 
 }  // namespace stackflow

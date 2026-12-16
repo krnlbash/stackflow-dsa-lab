@@ -1,66 +1,40 @@
 CXX = g++
-
-MAIN_FLAGS = -std=c++17 -O2 -Wall -Wextra -Wpedantic -Iinclude
-VULN_FLAGS = -std=c++17 -O0 -fno-stack-protector -no-pie -fno-builtin-memcpy -fno-builtin-strcpy -g -Iinclude
-SAFE_FLAGS = -std=c++17 -O2 -fstack-protector-strong -D_FORTIFY_SOURCE=2 -fPIE -pie -Iinclude
+CXXFLAGS = -std=c++17 -O2 -Wall -Wextra -Wpedantic -Iinclude
 
 BIN_DIR = bin
 
 DSA_SRCS = src/dsa/CallStack.cpp \
            src/dsa/SnapshotList.cpp \
-           src/dsa/ExecQueue.cpp \
-           src/dsa/CallTree.cpp
+           src/dsa/ExecQueue.cpp
 
-CORE_SRCS = src/core/Harness.cpp \
-            src/core/Visualizer.cpp
+CORE_SRCS = src/core/Visualizer.cpp
 
-LAB_SRCS = src/main.cpp $(DSA_SRCS) $(CORE_SRCS)
+DEMO_SRCS = targets/vuln_stack.cpp \
+            targets/fixed_stack.cpp
+
+LAB_SRCS = src/main.cpp $(DSA_SRCS) $(CORE_SRCS) $(DEMO_SRCS)
 TEST_SRCS = tests/test_dsa.cpp $(DSA_SRCS)
 
-TARGETS = $(BIN_DIR)/dsa_lab \
-          $(BIN_DIR)/vuln_stack \
-          $(BIN_DIR)/fixed_stack \
-          $(BIN_DIR)/test_dsa
+.PHONY: all test run clean
 
-.PHONY: all test check-mitigations clean
-
-all: $(TARGETS)
+all: $(BIN_DIR)/dsa_lab $(BIN_DIR)/test_dsa
 
 $(BIN_DIR):
 	@mkdir -p $(BIN_DIR)
 
 $(BIN_DIR)/dsa_lab: $(LAB_SRCS) | $(BIN_DIR)
-	$(CXX) $(MAIN_FLAGS) $(LAB_SRCS) -o $@
-
-$(BIN_DIR)/vuln_stack: targets/vuln_stack.cpp | $(BIN_DIR)
-	$(CXX) $(VULN_FLAGS) targets/vuln_stack.cpp -o $@
-
-$(BIN_DIR)/fixed_stack: targets/fixed_stack.cpp | $(BIN_DIR)
-	$(CXX) $(SAFE_FLAGS) targets/fixed_stack.cpp -o $@
+	$(CXX) $(CXXFLAGS) $(LAB_SRCS) -o $@
 
 $(BIN_DIR)/test_dsa: $(TEST_SRCS) | $(BIN_DIR)
-	$(CXX) $(MAIN_FLAGS) $(TEST_SRCS) -o $@
+	$(CXX) $(CXXFLAGS) $(TEST_SRCS) -o $@
 
+# Build and run the unit tests (expect 4x [PASS]).
 test: $(BIN_DIR)/test_dsa
 	./$(BIN_DIR)/test_dsa
 
-check-mitigations: $(BIN_DIR)/vuln_stack $(BIN_DIR)/fixed_stack
-	@echo "=== Checking ELF Stack Canary (__stack_chk_fail) & PIE Mitigations ==="
-	@if readelf -s $(BIN_DIR)/fixed_stack | grep -q "__stack_chk_fail"; then \
-		echo "[OK] bin/fixed_stack: __stack_chk_fail present (-fstack-protector-strong)"; \
-	else \
-		echo "[FAIL] bin/fixed_stack missing __stack_chk_fail"; exit 1; \
-	fi
-	@if readelf -s $(BIN_DIR)/vuln_stack | grep -q "__stack_chk_fail"; then \
-		echo "[FAIL] bin/vuln_stack unexpectedly has __stack_chk_fail"; exit 1; \
-	else \
-		echo "[OK] bin/vuln_stack: no stack canary (-fno-stack-protector)"; \
-	fi
-	@if readelf -h $(BIN_DIR)/fixed_stack | grep -q "DYN"; then \
-		echo "[OK] bin/fixed_stack: ET_DYN PIE enabled (-fPIE -pie)"; \
-	else \
-		echo "[FAIL] bin/fixed_stack is not PIE"; exit 1; \
-	fi
+# Build and launch the interactive lab.
+run: $(BIN_DIR)/dsa_lab
+	./$(BIN_DIR)/dsa_lab
 
 clean:
 	rm -rf $(BIN_DIR) *.o *.out
