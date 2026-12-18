@@ -18,8 +18,13 @@ ATTACK_SRCS = src/attacks/StackOverflow.cpp \
               src/attacks/ReturnAddress.cpp \
               src/attacks/Registry.cpp
 
-LAB_SRCS  = src/main.cpp $(DSA_SRCS) $(ATTACK_SRCS)
-TEST_SRCS = tests/test_dsa.cpp tests/test_attacks.cpp $(DSA_SRCS) $(ATTACK_SRCS)
+# Interactive teaching modes (guided lessons + spot-the-bug quiz).
+LEARN_SRCS = src/learn/LearnMode.cpp \
+             src/learn/Challenge.cpp
+
+LAB_SRCS  = src/main.cpp $(DSA_SRCS) $(ATTACK_SRCS) $(LEARN_SRCS)
+TEST_SRCS = tests/test_dsa.cpp tests/test_attacks.cpp tests/test_learn.cpp \
+            $(DSA_SRCS) $(ATTACK_SRCS) $(LEARN_SRCS)
 
 # Genuine undefined-behaviour proofs, compiled under sanitizers (Linux/clang/gcc).
 POC_SRCS = $(wildcard poc/*.c)

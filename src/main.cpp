@@ -19,6 +19,7 @@
 #include "dsa/ExecQueue.hpp"
 #include "dsa/FixedArray.hpp"
 #include "dsa/SnapshotList.hpp"
+#include "learn/Lessons.hpp"
 
 using namespace stackflow;
 
@@ -192,6 +193,8 @@ void menu() {
               << "  [4] Data-structure walkthrough (5 structures)\n"
               << "  [5] Attack surface tree (N-ary tree)\n"
               << "  [6] Telemetry table\n"
+              << "  [7] Learn mode (guided lessons)\n"
+              << "  [8] Spot the bug (quiz)\n"
               << "  [0] Exit\n"
               << "Select option> ";
 }
@@ -213,6 +216,8 @@ int main() {
             case 4: dsa_walkthrough(); break;
             case 5: show_tree(); break;
             case 6: show_telemetry(); break;
+            case 7: run_learn_mode(); break;
+            case 8: run_challenge_mode(); break;
             case 0: std::cout << "\nExiting StackFlow Security Lab.\n"; return 0;
             default: std::cout << "  unknown option.\n"; break;
         }

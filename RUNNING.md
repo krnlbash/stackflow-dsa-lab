@@ -26,6 +26,8 @@ g++ -std=c++17 -O2 -Wall -Wextra -Iinclude src/main.cpp src/dsa/*.cpp src/attack
 [4] Data-structure walk    the 5 structures and their operations
 [5] Attack surface tree    the N-ary tree of the attack surface
 [6] Telemetry table        counters gathered so far
+[7] Learn mode             guided, paced lessons (start here if new)
+[8] Spot the bug           "vulnerable or safe?" quiz with a score
 [0] Exit
 ```
 

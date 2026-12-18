@@ -100,8 +100,16 @@ proofs target a Linux toolchain (GCC/Clang with `-fsanitize=address,undefined`).
 [4] Data-structure walkthrough (5 structures)
 [5] Attack surface tree (N-ary tree)
 [6] Telemetry table
+[7] Learn mode (guided lessons)
+[8] Spot the bug (quiz)
 [0] Exit
 ```
+
+**New to this?** Start with **[7] Learn mode** — short, paced lessons that explain
+each bug in plain English with an everyday analogy, a famous real-world incident,
+a memory diagram, the live attack, and the one fix. Then test yourself with
+**[8] Spot the bug**, a "vulnerable or safe?" quiz that scores you and explains
+every answer.
 
 ## Architecture
 

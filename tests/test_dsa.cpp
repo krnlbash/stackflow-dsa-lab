@@ -10,6 +10,7 @@
 using namespace stackflow;
 
 void attack_tests();  // defined in test_attacks.cpp
+void learn_tests();   // defined in test_learn.cpp
 
 static void fixed_array_tests() {
     tst::section("FixedArray");
@@ -79,6 +80,7 @@ int main() {
     exec_queue_tests();
     attack_tree_tests();
     attack_tests();
+    learn_tests();
 
     std::printf("\n%s\n", "----------------------------------------");
     std::printf("PASSED %d / %d checks\n", tst::g_pass, tst::g_pass + tst::g_fail);
