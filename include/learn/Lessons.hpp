@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -21,5 +22,13 @@ void run_learn_mode();
 
 // Interactive "vulnerable or safe?" quiz with a score.
 void run_challenge_mode();
+
+// Hands-on sandbox: the student chooses a write length into a 16-byte guarded
+// frame and sees exactly which adjacent fields get corrupted.
+void run_sandbox_mode();
+
+// What an n-byte unchecked write into a 16-byte GuardedFrame corrupts.
+// Exposed for unit testing the boundary logic.
+const char* sandbox_verdict(std::size_t n);
 
 }  // namespace stackflow

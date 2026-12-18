@@ -195,6 +195,7 @@ void menu() {
               << "  [6] Telemetry table\n"
               << "  [7] Learn mode (guided lessons)\n"
               << "  [8] Spot the bug (quiz)\n"
+              << "  [9] Memory sandbox (try your own overflow)\n"
               << "  [0] Exit\n"
               << "Select option> ";
 }
@@ -218,6 +219,7 @@ int main() {
             case 6: show_telemetry(); break;
             case 7: run_learn_mode(); break;
             case 8: run_challenge_mode(); break;
+            case 9: run_sandbox_mode(); break;
             case 0: std::cout << "\nExiting StackFlow Security Lab.\n"; return 0;
             default: std::cout << "  unknown option.\n"; break;
         }

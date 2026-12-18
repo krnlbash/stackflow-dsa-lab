@@ -28,6 +28,7 @@ g++ -std=c++17 -O2 -Wall -Wextra -Iinclude src/main.cpp src/dsa/*.cpp src/attack
 [6] Telemetry table        counters gathered so far
 [7] Learn mode             guided, paced lessons (start here if new)
 [8] Spot the bug           "vulnerable or safe?" quiz with a score
+[9] Memory sandbox         type a write length, watch what gets corrupted
 [0] Exit
 ```
 

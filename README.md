@@ -102,14 +102,17 @@ proofs target a Linux toolchain (GCC/Clang with `-fsanitize=address,undefined`).
 [6] Telemetry table
 [7] Learn mode (guided lessons)
 [8] Spot the bug (quiz)
+[9] Memory sandbox (try your own overflow)
 [0] Exit
 ```
 
 **New to this?** Start with **[7] Learn mode** — short, paced lessons that explain
 each bug in plain English with an everyday analogy, a famous real-world incident,
-a memory diagram, the live attack, and the one fix. Then test yourself with
-**[8] Spot the bug**, a "vulnerable or safe?" quiz that scores you and explains
-every answer.
+a memory diagram, the live attack, and the one fix. Then experiment in
+**[9] Memory sandbox** (type a write length and watch exactly which fields get
+corrupted), and test yourself with **[8] Spot the bug**, a "vulnerable or safe?"
+quiz that scores you and explains every answer. A full worksheet with an answer
+key is in [`docs/LAB_GUIDE.md`](docs/LAB_GUIDE.md).
 
 ## Architecture
 

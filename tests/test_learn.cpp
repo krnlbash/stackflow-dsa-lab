@@ -28,4 +28,11 @@ void learn_tests() {
     CHECK(safe > 0, "quiz has safe examples (not all are bugs)");
     CHECK(all_explained, "every question has a snippet and an explanation");
     CHECK(vuln_have_cwe, "every vulnerable question carries a CWE id");
+
+    tst::section("sandbox boundary logic");
+    CHECK(std::string(sandbox_verdict(16)) == "INTACT", "16 bytes is safe");
+    CHECK(std::string(sandbox_verdict(17)) == "AUTH_BYPASSED", "17 bytes hits auth_flag");
+    CHECK(std::string(sandbox_verdict(20)) == "AUTH_BYPASSED", "20 bytes still auth_flag");
+    CHECK(std::string(sandbox_verdict(21)) == "CANARY_SMASHED", "21 bytes hits the canary");
+    CHECK(std::string(sandbox_verdict(25)) == "RETURN_HIJACKED", "25 bytes hits saved_ret");
 }

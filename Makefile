@@ -20,7 +20,8 @@ ATTACK_SRCS = src/attacks/StackOverflow.cpp \
 
 # Interactive teaching modes (guided lessons + spot-the-bug quiz).
 LEARN_SRCS = src/learn/LearnMode.cpp \
-             src/learn/Challenge.cpp
+             src/learn/Challenge.cpp \
+             src/learn/Sandbox.cpp
 
 LAB_SRCS  = src/main.cpp $(DSA_SRCS) $(ATTACK_SRCS) $(LEARN_SRCS)
 TEST_SRCS = tests/test_dsa.cpp tests/test_attacks.cpp tests/test_learn.cpp \
