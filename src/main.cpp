@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "common.hpp"
+#include "core/Console.hpp"
 #include "core/Telemetry.hpp"
 #include "core/Vulnerability.hpp"
 #include "dsa/AttackTree.hpp"
@@ -28,33 +29,31 @@ namespace {
 const char* kLine =
     "--------------------------------------------------------------------------------";
 
-void banner_row(const std::string& text, int width) {
-    std::string pad = (static_cast<int>(text.size()) < width)
-                          ? std::string(width - static_cast<int>(text.size()), ' ')
-                          : std::string();
-    std::cout << "|  " << text << pad << "|\n";
-}
-
-void banner() {
-    const int width = 78;
-    std::cout << "\n+" << std::string(width, '-') << "+\n";
-    banner_row("STACKFLOW SECURITY LAB", width - 2);
-    banner_row("Seven memory-safety attacks, vulnerable vs hardened, on five data structures",
-               width - 2);
-    std::cout << "+" << std::string(width, '-') << "+\n";
-}
+void banner() { print_banner(); }
 
 void print_result(const char* tag, const AttackResult& r) {
-    std::cout << "    " << tag << "  -> " << r.verdict << "\n";
+    const char* vc = r.breached ? ansi::red() : ansi::green();
+    std::cout << "    " << ansi::bold() << tag << ansi::reset() << "  -> "
+              << vc << r.verdict << ansi::reset() << "\n";
     for (const auto& l : r.log) std::cout << "      " << l << "\n";
-    for (const auto& h : r.hexdump) std::cout << "        | " << h << "\n";
+    for (const auto& h : r.hexdump)
+        std::cout << "        " << ansi::grey() << "| " << h << ansi::reset() << "\n";
+}
+
+// Colour a severity label by its level.
+const char* severity_color(Severity s) {
+    if (s == Severity::Critical) return ansi::red();
+    if (s == Severity::High) return ansi::yellow();
+    return ansi::reset();
 }
 
 // Runs one scenario once and returns {attack succeeded on vuln, attack blocked on hardened}.
 std::pair<bool, bool> run_one(Vulnerability& v) {
     const VulnInfo in = v.info();
-    std::cout << "\n[" << in.id << "] " << in.name << "   (" << in.cwe << ", "
-              << severity_name(in.severity) << ")\n";
+    std::cout << "\n" << ansi::bold() << ansi::cyan() << "[" << in.id << "] " << in.name
+              << ansi::reset() << "   (" << in.cwe << ", "
+              << severity_color(in.severity) << severity_name(in.severity)
+              << ansi::reset() << ")\n";
     std::cout << "    category : " << category_name(in.category) << "\n";
     std::cout << "    structure: " << in.structure << "\n";
     std::cout << "    " << in.summary << "\n";
@@ -70,8 +69,10 @@ std::pair<bool, bool> run_one(Vulnerability& v) {
 }
 
 void show_catalogue(const std::vector<std::unique_ptr<Vulnerability>>& cat) {
-    std::cout << "\n==================== ATTACK CATALOGUE ====================\n";
-    std::cout << "  ID  CWE       Severity  Category                  Weakness\n";
+    section_header("ATTACK CATALOGUE");
+    std::cout << "  " << ansi::bold()
+              << "ID  CWE       Severity  Category                  Weakness"
+              << ansi::reset() << "\n";
     std::cout << "  " << std::string(76, '-') << "\n";
     for (const auto& v : cat) {
         VulnInfo in = v->info();
@@ -81,13 +82,14 @@ void show_catalogue(const std::vector<std::unique_ptr<Vulnerability>>& cat) {
         cwe.resize(9, ' ');
         sev.resize(9, ' ');
         cat.resize(25, ' ');
-        std::cout << "  " << in.id << "  " << cwe << " " << sev << " " << cat
+        std::cout << "  " << ansi::bold() << in.id << ansi::reset() << "  " << cwe << " "
+                  << severity_color(in.severity) << sev << ansi::reset() << " " << cat
                   << " " << in.name << "\n";
     }
 }
 
 void run_all(const std::vector<std::unique_ptr<Vulnerability>>& cat) {
-    std::cout << "\n==================== RUNNING ALL SCENARIOS ====================\n";
+    section_header("RUNNING ALL SCENARIOS");
     int breached = 0, blocked = 0;
     for (const auto& v : cat) {
         std::pair<bool, bool> res = run_one(*v);
@@ -116,7 +118,7 @@ void run_single(const std::vector<std::unique_ptr<Vulnerability>>& cat) {
 }
 
 void dsa_walkthrough() {
-    std::cout << "\n==================== DATA STRUCTURE WALKTHROUGH ====================\n";
+    section_header("DATA STRUCTURE WALKTHROUGH");
 
     // 1) FixedArray - O(1) bounds-checked write.
     FixedArray<int, 8> arr;
@@ -162,7 +164,7 @@ void dsa_walkthrough() {
 }
 
 void show_tree() {
-    std::cout << "\n==================== ATTACK SURFACE TREE ====================\n";
+    section_header("ATTACK SURFACE TREE");
     AttackTree tree;
     for (const auto& line : tree.render()) std::cout << "  " << line << "\n";
     std::cout << "\n  " << tree.node_count() << " nodes, " << tree.leaf_count()
@@ -171,7 +173,7 @@ void show_tree() {
 
 void show_telemetry() {
     const Telemetry& t = Telemetry::instance();
-    std::cout << "\n==================== TELEMETRY ====================\n";
+    section_header("TELEMETRY");
     std::cout << "  scenarios run .............. " << t.scenarios_run << "\n";
     std::cout << "  attacks succeeded (vuln) ... " << t.attacks_succeeded << "\n";
     std::cout << "  attacks blocked (hardened) . " << t.attacks_blocked << "\n";
@@ -186,18 +188,18 @@ void show_telemetry() {
 }
 
 void menu() {
-    std::cout << "\n==================== MAIN MENU ====================\n"
-              << "  [1] Attack catalogue (CWE, severity, data structure)\n"
+    section_header("MAIN MENU");
+    std::cout << "  [1] Attack catalogue (CWE, severity, data structure)\n"
               << "  [2] Run all scenarios (vulnerable vs hardened)\n"
               << "  [3] Run a single scenario\n"
               << "  [4] Data-structure walkthrough (5 structures)\n"
               << "  [5] Attack surface tree (N-ary tree)\n"
               << "  [6] Telemetry table\n"
-              << "  [7] Learn mode (guided lessons)\n"
-              << "  [8] Spot the bug (quiz)\n"
-              << "  [9] Memory sandbox (try your own overflow)\n"
+              << "  " << ansi::green() << "[7] Learn mode (guided lessons)" << ansi::reset() << "\n"
+              << "  " << ansi::green() << "[8] Spot the bug (quiz)" << ansi::reset() << "\n"
+              << "  " << ansi::green() << "[9] Memory sandbox (try your own overflow)" << ansi::reset() << "\n"
               << "  [0] Exit\n"
-              << "Select option> ";
+              << ansi::bold() << "Select option> " << ansi::reset();
 }
 
 }  // namespace

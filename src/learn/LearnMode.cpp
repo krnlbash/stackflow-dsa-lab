@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "core/Console.hpp"
 #include "core/Vulnerability.hpp"
 
 namespace stackflow {
@@ -121,16 +122,22 @@ void pause_here() {
 }
 
 void print_result(const char* tag, const AttackResult& r) {
-    std::cout << "    " << tag << "  -> " << r.verdict << "\n";
+    const char* vc = r.breached ? ansi::red() : ansi::green();
+    std::cout << "    " << ansi::bold() << tag << ansi::reset() << "  -> "
+              << vc << r.verdict << ansi::reset() << "\n";
     for (const auto& l : r.log) std::cout << "      " << l << "\n";
-    for (const auto& h : r.hexdump) std::cout << "        | " << h << "\n";
+    for (const auto& h : r.hexdump)
+        std::cout << "        " << ansi::grey() << "| " << h << ansi::reset() << "\n";
 }
 
 void show_lesson(Vulnerability& v, const Lesson& ls) {
     VulnInfo in = v.info();
-    std::cout << "\n================================================================\n";
-    std::cout << " LESSON " << in.id << ": " << in.name << "   (" << in.cwe << ")\n";
-    std::cout << "================================================================\n";
+    std::cout << "\n" << ansi::cyan()
+              << "================================================================" << ansi::reset() << "\n";
+    std::cout << " " << ansi::bold() << ansi::cyan() << "LESSON " << in.id << ": " << in.name
+              << ansi::reset() << "   (" << in.cwe << ")\n";
+    std::cout << ansi::cyan()
+              << "================================================================" << ansi::reset() << "\n";
 
     std::cout << "\n WHAT IT IS\n   " << ls.analogy << "\n";
     pause_here();
@@ -163,7 +170,7 @@ void run_learn_mode() {
     // Drop the leftover newline from the menu's `>> choice` read.
     std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
 
-    std::cout << "\n==================== LEARN MODE ====================\n";
+    section_header("LEARN MODE");
     std::cout << "  Short, guided lessons. Pick one, read at your own pace.\n";
 
     while (std::cin.good()) {

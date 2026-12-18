@@ -2,7 +2,7 @@
 
 **A from-scratch C++17 memory-safety lab.** Seven classic vulnerability classes, each shown as a *vulnerable* implementation next to a *hardened* one, all built on five hand-written data structures. Every unsafe pattern is also reproduced as a tiny proof-of-concept that **AddressSanitizer / UBSan catch in CI**, so the exploits are real, not hand-waved.
 
-[![CI](https://github.com/krnlbash/stackflow-dsa-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/krnlbash/stackflow-dsa-lab/actions/workflows/ci.yml)
+[![CI](https://github.com/krnlbash/stackflow-security-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/krnlbash/stackflow-security-lab/actions/workflows/ci.yml)
 ![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C?style=flat&logo=cplusplus)
 ![Sanitizers](https://img.shields.io/badge/ASan%20%2B%20UBSan-CI%20verified-brightgreen?style=flat)
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat)

@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include "core/Console.hpp"
+
 namespace stackflow {
 
 std::vector<ChallengeItem> challenge_items() {
@@ -59,7 +61,7 @@ void run_challenge_mode() {
     // Drop the leftover newline from the menu's `>> choice` read.
     std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
 
-    std::cout << "\n==================== SPOT THE BUG ====================\n";
+    section_header("SPOT THE BUG");
     std::cout << "  For each snippet, is it VULNERABLE or SAFE?\n";
     std::cout << "  Type 'v' or 's' (or 'q' to quit).\n";
 
@@ -86,11 +88,12 @@ void run_challenge_mode() {
         bool correct = (said_vuln == it.vulnerable);
         if (correct) {
             ++score;
-            std::cout << "   CORRECT. ";
+            std::cout << "   " << ansi::green() << ansi::bold() << "CORRECT." << ansi::reset() << " ";
         } else {
-            std::cout << "   NOT QUITE. ";
+            std::cout << "   " << ansi::red() << ansi::bold() << "NOT QUITE." << ansi::reset() << " ";
         }
-        std::cout << "This code is " << (it.vulnerable ? "VULNERABLE" : "SAFE");
+        const char* vc = it.vulnerable ? ansi::red() : ansi::green();
+        std::cout << "This code is " << vc << (it.vulnerable ? "VULNERABLE" : "SAFE") << ansi::reset();
         if (it.vulnerable) std::cout << " (" << it.cwe << ")";
         std::cout << ".\n   " << it.explanation << "\n";
     }

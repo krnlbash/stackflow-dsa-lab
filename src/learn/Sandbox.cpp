@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "core/Console.hpp"
 #include "core/Memory.hpp"
 #include "core/Telemetry.hpp"
 #include "dsa/FixedArray.hpp"
@@ -27,7 +28,8 @@ namespace {
 constexpr std::uint8_t kFill = 0x41;  // 'A'
 
 std::string status_cell(bool hit, const char* intact_word) {
-    return hit ? "OVERWRITTEN" : intact_word;
+    return hit ? std::string(ansi::red()) + "OVERWRITTEN" + ansi::reset()
+               : std::string(ansi::green()) + intact_word + ansi::reset();
 }
 
 void show_one(std::size_t n) {
@@ -57,7 +59,9 @@ void show_one(std::size_t n) {
               << hex_bytes(reinterpret_cast<std::uint8_t*>(&frame.saved_ret), 8) << "  "
               << status_cell(n > 24, "intact (legit code)") << "\n";
 
-    std::cout << "\n   unchecked copy  -> " << sandbox_verdict(n) << "\n";
+    std::string verdict = sandbox_verdict(n);
+    const char* vc = (verdict == "INTACT") ? ansi::green() : ansi::red();
+    std::cout << "\n   unchecked copy  -> " << ansi::bold() << vc << verdict << ansi::reset() << "\n";
 
     // What the hardened FixedArray would do with the same length.
     FixedArray<std::uint8_t, 16> safe;
@@ -66,7 +70,8 @@ void show_one(std::size_t n) {
         if (safe.write_checked(i, kFill)) ++accepted; else break;
     }
     Telemetry::instance().bounds_checks += safe.bounds_checks();
-    std::cout << "   hardened copy   -> BLOCKED  (accepted " << accepted
+    std::cout << "   hardened copy   -> " << ansi::green() << "BLOCKED" << ansi::reset()
+              << "  (accepted " << accepted
               << " bytes, rejected the rest; neighbours untouched)\n";
 }
 
@@ -80,7 +85,7 @@ std::string read_line() {
 
 void run_sandbox_mode() {
     std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');  // clear leftover newline
-    std::cout << "\n==================== MEMORY SANDBOX ====================\n";
+    section_header("MEMORY SANDBOX");
     std::cout << "  A 16-byte buffer sits next to: auth_flag, a canary, and the\n";
     std::cout << "  saved return address. Choose how many bytes to write and see\n";
     std::cout << "  exactly what an unchecked copy corrupts.\n";
