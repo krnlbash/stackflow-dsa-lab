@@ -50,7 +50,7 @@ run: $(BIN_DIR)/stackflow_lab
 # expected to ABORT at runtime (the sanitizer firing is the proof), so the CI
 # job runs them with that expectation.
 $(BIN_DIR)/poc_%: poc/%.c | $(BIN_DIR)
-	$(CC) -std=c11 -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer $< -o $@
+	$(CC) -std=c11 -g -O1 -fno-builtin -fsanitize=address,undefined -fno-omit-frame-pointer $< -o $@
 
 asan: $(POC_BINS)
 	@echo "Built sanitizer PoCs: $(POC_BINS)"
