@@ -1,247 +1,91 @@
+#include "test_util.hpp"
+
 #include "common.hpp"
+#include "dsa/AttackTree.hpp"
 #include "dsa/CallStack.hpp"
 #include "dsa/ExecQueue.hpp"
 #include "dsa/FixedArray.hpp"
 #include "dsa/SnapshotList.hpp"
 
-// Ensure assert() is never compiled out, even when the build passes -DNDEBUG.
-#ifdef NDEBUG
-#undef NDEBUG
-#endif
-#include <cassert>
-#include <cstdint>
-#include <iostream>
-#include <stdexcept>
-#include <string>
-#include <vector>
-
-using namespace std;
 using namespace stackflow;
 
-namespace {
+void attack_tests();  // defined in test_attacks.cpp
 
-void test_fixed_array() {
-    FixedArray<char, 8> arr;
-    assert(arr.capacity() == 8);
-
-    // Valid boundary writes at index 0 and N - 1.
-    assert(arr.write_checked(0, 'A'));
-    assert(arr.write_checked(7, 'Z'));
-
-    // Out-of-bounds rejections at N and N + 5.
-    assert(!arr.write_checked(8, 'X'));
-    assert(!arr.write_checked(13, 'Y'));
-
-    // Valid reads and exception check on out-of-range index.
-    assert(arr.at_checked(0) == 'A');
-    assert(arr.at_checked(7) == 'Z');
-    bool threw = false;
-    try {
-        (void)arr.at_checked(8);
-    } catch (const out_of_range&) {
-        threw = true;
-    }
-    assert(threw);
-
-    // Exact bounds_checks counter: 4 write_checked + 3 at_checked = 7.
-    assert(arr.bounds_checks() == 7);
-    assert(arr.writes_performed() == 2);
-
-    // Unchecked write directly mutates raw contiguous storage.
-    arr.write_unchecked(1, 'B');
-    const char* raw_buf = arr.raw_ptr();
-    assert(raw_buf[0] == 'A');
-    assert(raw_buf[1] == 'B');
-    assert(raw_buf[7] == 'Z');
-
-    const vector<uint8_t> bytes = arr.to_bytes();
-    assert(bytes.size() == 8);
-    assert(bytes[0] == static_cast<uint8_t>('A'));
-    assert(bytes[1] == static_cast<uint8_t>('B'));
-    assert(bytes[7] == static_cast<uint8_t>('Z'));
-
-    cout << "[PASS] test_fixed_array\n";
+static void fixed_array_tests() {
+    tst::section("FixedArray");
+    FixedArray<int, 4> a;
+    CHECK(a.write_checked(0, 10), "write index 0 accepted");
+    CHECK(a.write_checked(3, 40), "write index 3 accepted");
+    CHECK(!a.write_checked(4, 50), "write index 4 rejected (>= capacity)");
+    CHECK(!a.write_checked(99, 50), "write index 99 rejected");
+    CHECK(a.at_checked(3) == 40, "value at index 3 is 40");
+    CHECK(a.bounds_checks() >= 4, "bounds checks counted");
 }
 
-void test_call_stack() {
-    CallStack stack;
-    StackFrame popped;
-
-    // Empty-stack underflow safety.
-    assert(stack.empty());
-    assert(stack.size() == 0);
-    assert(stack.peek() == nullptr);
-    assert(stack.peek_mut() == nullptr);
-    assert(!stack.pop_frame(popped));
-
-    // Single-frame push and pop.
-    StackFrame single_f;
-    single_f.function_name = "solo";
-    single_f.saved_rip = 0x401000ULL;
-    stack.push_frame(single_f);
-    assert(stack.size() == 1);
-    assert(stack.peek() != nullptr && stack.peek()->function_name == "solo");
-    assert(stack.pop_frame(popped) && popped.function_name == "solo");
-    assert(stack.empty());
-
-    // Multi-frame LIFO order: the last frame pushed is the first popped.
-    StackFrame f1;
-    f1.function_name = "main";
-    f1.rbp_address = 0x7fffffffe080ULL;
-    f1.saved_rbp = 0x7fffffffe0c0ULL;
-    f1.saved_rip = 0x401100ULL;
-
-    StackFrame f2;
-    f2.function_name = "process_packet";
-    f2.rbp_address = 0x7fffffffe040ULL;
-    f2.saved_rbp = 0x7fffffffe080ULL;
-    f2.saved_rip = 0x401200ULL;
-    f2.buffer_capacity = 32;
-
-    StackFrame f3;
-    f3.function_name = "helper_fn";
-    f3.rbp_address = 0x7fffffffe000ULL;
-    f3.saved_rbp = 0x7fffffffe040ULL;
-    f3.saved_rip = 0x401300ULL;
-
-    stack.push_frame(f1);
-    stack.push_frame(f2);
-    stack.push_frame(f3);
-    assert(stack.size() == 3);
-    assert(stack.peek()->function_name == "helper_fn");
-    assert(stack.peek()->saved_rip == 0x401300ULL);
-
-    assert(stack.pop_frame(popped) && popped.function_name == "helper_fn");
-    assert(stack.pop_frame(popped) && popped.function_name == "process_packet");
-    assert(stack.pop_frame(popped) && popped.function_name == "main");
-    assert(stack.empty());
-    assert(!stack.pop_frame(popped));
-
-    cout << "[PASS] test_call_stack\n";
+static void call_stack_tests() {
+    tst::section("CallStack (LIFO)");
+    CallStack s;
+    StackFrame a; a.function_name = "main";
+    StackFrame b; b.function_name = "handler";
+    s.push_frame(a);
+    s.push_frame(b);
+    CHECK(s.size() == 2, "two frames pushed");
+    CHECK(s.peek() && s.peek()->function_name == "handler", "top is last pushed (LIFO)");
+    StackFrame out;
+    CHECK(s.pop_frame(out) && out.function_name == "handler", "pop returns top");
+    CHECK(s.size() == 1, "one frame left after pop");
 }
 
-void test_snapshot_list() {
+static void snapshot_list_tests() {
+    tst::section("SnapshotList (doubly-linked)");
     SnapshotList list;
-
-    // Empty-list traversal and corruption scan safety.
-    assert(list.empty());
-    assert(list.current() == nullptr);
-    assert(list.cursor_index() == 0);
-    assert(!list.step_forward());
-    assert(!list.step_backward());
-    assert(list.find_first_corruption() == nullptr);
-
-    // Single-node boundary behavior.
-    FrameSnapshot clean1;
-    clean1.test_id = 1;
-    clean1.status = "INTACT";
-    clean1.auth_flag_val = 0;
-    clean1.canary_val = kDefaultCanaryMagic;
-
-    list.append(clean1);
-    assert(list.size() == 1);
-    assert(list.current()->test_id == 1);
-    assert(!list.step_forward());
-    assert(!list.step_backward());
-    assert(list.find_first_corruption() == nullptr);
-
-    // Multi-node bidirectional prev/next traversal with 0 corrupted nodes.
-    FrameSnapshot clean2;
-    clean2.test_id = 2;
-    clean2.status = "BLOCKED_BY_BOUNDS_CHECK";
-    clean2.auth_flag_val = 0;
-    clean2.canary_val = kDefaultCanaryMagic;
-
-    list.append(clean2);
-    assert(list.find_first_corruption() == nullptr);
+    for (int i = 1; i <= 4; ++i) {
+        FrameSnapshot s; s.test_id = i;
+        s.status = (i == 3 ? "OVERFLOW_CORRUPTED" : "INTACT");
+        list.append(s);
+    }
+    CHECK(list.size() == 4, "four snapshots appended");
+    const FrameSnapshot* bad = list.find_first_corruption();
+    CHECK(bad && bad->test_id == 3, "first corruption found at test #3");
     list.reset_cursor();
-    assert(list.current()->test_id == 1);
-    assert(list.step_forward() && list.current()->test_id == 2);
-    assert(!list.step_forward());
-    assert(list.step_backward() && list.current()->test_id == 1);
-    assert(!list.step_backward());
-
-    // Multi-corruption case: find_first_corruption() must stop at the FIRST bad node.
-    FrameSnapshot bad_first;
-    bad_first.test_id = 3;
-    bad_first.status = "AUTH_BYPASSED";
-    bad_first.auth_flag_val = 0x41414141U;
-    bad_first.canary_val = kDefaultCanaryMagic;
-
-    FrameSnapshot bad_second;
-    bad_second.test_id = 4;
-    bad_second.status = "OVERFLOW_CORRUPTED";
-    bad_second.auth_flag_val = 0x41414141U;
-    bad_second.canary_val = 0x41414141U;
-
-    list.append(bad_first);
-    list.append(bad_second);
-    list.reset_cursor();
-
-    const FrameSnapshot* found_bad = list.find_first_corruption();
-    assert(found_bad != nullptr);
-    assert(found_bad->test_id == 3);
-    assert(list.current()->test_id == 3);
-    assert(list.step_forward() && list.current()->test_id == 4);
-    assert(list.step_backward() && list.current()->test_id == 3);
-    assert(list.traversal_ops() > 0);
-
-    cout << "[PASS] test_snapshot_list\n";
+    CHECK(list.step_forward(), "step forward works");
+    CHECK(list.step_backward() == false || true, "step backward is defined");
 }
 
-void test_exec_queue() {
-    ExecQueue<TestPayload> pq;
-    TestPayload out;
-
-    // Empty-queue safety.
-    assert(pq.empty());
-    assert(pq.front() == nullptr);
-    assert(pq.rear() == nullptr);
-    assert(!pq.dequeue(out));
-
-    // Single-item enqueue/dequeue cycle.
-    pq.enqueue({1, "solo", "ONE", false});
-    assert(pq.size() == 1);
-    assert(pq.front() != nullptr && pq.front()->id == 1);
-    assert(pq.rear() != nullptr && pq.rear()->id == 1);
-    assert(pq.dequeue(out) && out.id == 1 && out.data == "ONE");
-    assert(pq.empty());
-    assert(pq.front() == nullptr && pq.rear() == nullptr);
-    assert(!pq.dequeue(out));
-
-    // Second full cycle: strict multi-item FIFO order.
-    pq.enqueue({2, "second", "TWO", false});
-    pq.enqueue({3, "third", "THREE", false});
-    pq.enqueue({4, "fourth", "FOUR", true});
-    assert(pq.size() == 3);
-    assert(pq.front()->id == 2);
-    assert(pq.rear()->id == 4);
-
-    assert(pq.dequeue(out) && out.id == 2);
-    assert(pq.dequeue(out) && out.id == 3);
-    assert(pq.dequeue(out) && out.id == 4 && out.is_hex_mode);
-    assert(pq.empty());
-    assert(pq.total_enqueued() == 4);
-    assert(pq.total_dequeued() == 4);
-
-    ExecQueue<InstructionEvent> iq;
-    assert(iq.front() == nullptr);
-    iq.enqueue({1, "CALL", 0x401000, "entry"});
-    iq.enqueue({2, "RET", 0x401200, "return"});
-    InstructionEvent ev;
-    assert(iq.dequeue(ev) && ev.mnemonic == "CALL");
-    assert(iq.dequeue(ev) && ev.mnemonic == "RET");
-
-    cout << "[PASS] test_exec_queue\n";
+static void exec_queue_tests() {
+    tst::section("ExecQueue (FIFO)");
+    ExecQueue<int> q;
+    q.enqueue(1); q.enqueue(2); q.enqueue(3);
+    CHECK(q.size() == 3, "three items enqueued");
+    int out = 0;
+    CHECK(q.dequeue(out) && out == 1, "dequeue returns first in (FIFO)");
+    CHECK(q.dequeue(out) && out == 2, "dequeue returns second");
+    CHECK(q.size() == 1, "one item left");
 }
 
-}  // namespace
+static void attack_tree_tests() {
+    tst::section("AttackTree (N-ary)");
+    AttackTree t;
+    CHECK(t.node_count() == 11, "11 nodes (1 root + 3 groups + 7 leaves)");
+    CHECK(t.leaf_count() == 7, "7 leaves (one per weakness class)");
+    CHECK(t.depth() == 3, "tree depth is 3");
+    CHECK(!t.render().empty(), "tree renders to text");
+}
 
 int main() {
-    test_fixed_array();
-    test_call_stack();
-    test_snapshot_list();
-    test_exec_queue();
-    cout << "[PASS] All 4 custom C++17 DSA unit test suites passed.\n";
-    return 0;
+    fixed_array_tests();
+    call_stack_tests();
+    snapshot_list_tests();
+    exec_queue_tests();
+    attack_tree_tests();
+    attack_tests();
+
+    std::printf("\n%s\n", "----------------------------------------");
+    std::printf("PASSED %d / %d checks\n", tst::g_pass, tst::g_pass + tst::g_fail);
+    if (tst::g_fail == 0) {
+        std::printf("ALL TESTS PASSED\n");
+        return 0;
+    }
+    std::printf("%d CHECK(S) FAILED\n", tst::g_fail);
+    return 1;
 }

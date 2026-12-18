@@ -1,148 +1,69 @@
-# Data Structures & Algorithms Design Specification — StackFlow DSA Lab
+# Data Structure Design
 
-Course Reference: C++17 Systems & Data Structures Semester Project  
-Author: Muhammad Abdullah Maaz (`@krnlbash`)
+Five containers, all implemented from scratch (no STL containers do the work).
+Each lists its invariants and the complexity of its operations.
 
----
+## 1. `FixedArray<T, N>` — contiguous fixed array
 
-## 1. Problem Statement & Motivation
+Header-only (`include/dsa/FixedArray.hpp`).
 
-Understanding how a buffer overflow corrupts memory involves tracking several things at once, and each maps naturally onto one data structure:
-1. **Bounded Contiguous Storage (`FixedArray`)**: Demonstrating how an explicit `O(1)` index check prevents out-of-bounds stack writes, contrasted against unchecked C-style array indexing.
-2. **Active Frame Tracking (`CallStack`)**: Modeling LIFO activation records (function name and a few display fields) as functions are entered and exited.
-3. **Bidirectional Memory History (`SnapshotList`)**: Recording post-execution stack frame byte dumps so a user can step backward and forward across tests or scan for the first corrupted frame.
-4. **Deterministic Dispatch (`ExecQueue`)**: Handing out test inputs in strict FIFO order.
+- **Invariant:** storage is exactly `N` elements; `write_checked`/`at_checked`
+  never touch an index `>= N`.
+- **Operations:**
+  - `write_checked(i, v)` — **O(1)**, returns false for `i >= N`.
+  - `at_checked(i)` — **O(1)**, throws `std::out_of_range` for `i >= N`.
+  - `write_unchecked(i, v)`, `raw_ptr()` — intentionally unsafe, used to model
+    C-style indexing in the vulnerable paths.
+- **Role:** the bounds-checked buffer behind A1 (overflow) and A2 (off-by-one).
 
-Implementing all four structures from scratch (without wrapping `std::stack`, `std::queue`, or `std::list`) exposes exact pointer updates, heap lifecycle ownership, and live operation counters (`bounds_checks_`, `push_count_`, `traversal_ops_`).
+## 2. `CallStack` — linked LIFO stack
 
----
+- **Invariant:** `top_` points to the most recently pushed frame; `size_` equals
+  the node count.
+- **Operations:** `push_frame` / `pop_frame` / `peek` — all **O(1)** via a single
+  `top_` pointer and singly-linked nodes, so depth is unbounded with no resizing.
+- **Role:** models the chain of activation records for A7 (return-address
+  overwrite); each `StackFrame` carries a `saved_rip` (return address).
 
-## 2. Data Structure Justification
+## 3. `SnapshotList` — doubly-linked list
 
-| # | Structure | Why Chosen Over Alternatives |
-|---|---|---|
-| 1 | `FixedArray<T, N>` | Fixed compile-time capacity `N` places `T data_[N]` directly inside the stack frame (`SafeFrameContext`), matching C-array memory layout while adding an `O(1)` checked interface (`write_checked()` / `at_checked()`) alongside `write_unchecked()` / `raw_ptr()` for side-by-side comparison. |
-| 2 | `CallStack` (Singly-Linked LIFO) | Only top-of-stack (`top_`) push, pop, and peek are needed. A linked node stack supports arbitrary call depth without vector reallocation invalidating pointers and runs in strict `O(1)` worst-case time per operation. |
-| 3 | `SnapshotList` (Doubly-Linked List) | Interactive history browsing requires both `step_forward()` (`next`) and `step_backward()` (`prev`) in `O(1)` time. A singly-linked list would require `O(n)` backward re-traversal from `head_`. Non-copyable RAII ownership (`= delete` copy constructor/assignment + explicit destructor) prevents double-free errors on raw `prev`/`next` pointers. |
-| 4 | `ExecQueue<T>` (Linked FIFO Queue) | Maintaining both `front_` and `rear_` pointers enables `O(1)` `enqueue()` and `O(1)` `dequeue()` without array shifting (`O(n)` on `vector::erase(begin())`) or ring-buffer resizing. |
+- **Invariant:** `head_`/`tail_` bound the list; every node's `prev`/`next` are
+  consistent; copy operations are `= delete` (RAII ownership, no double free).
+- **Operations:**
+  - `append` — **O(1)** at the tail.
+  - `step_forward` / `step_backward` — **O(1)** via `prev`/`next` (the reason it is
+    doubly-linked).
+  - `find_first_corruption` — **O(n)** scan from the head.
+- **Role:** a browsable history of results; demonstrates why `prev` pointers make
+  backward traversal O(1) instead of O(n).
 
----
+## 4. `ExecQueue<T>` — linked FIFO queue
 
-## 3. Viva-Ready Pseudocode
+Template with explicit instantiation (`src/dsa/ExecQueue.cpp`).
 
-### 3.1 `FixedArray<T, N>::write_checked(index, value)`
-```text
-FUNCTION write_checked(index, value):
-    bounds_checks_ <- bounds_checks_ + 1
-    IF index >= N THEN
-        RETURN false
-    END IF
-    data_[index] <- value
-    writes_performed_ <- writes_performed_ + 1
-    RETURN true
-END FUNCTION
-```
+- **Invariant:** `front_` is the oldest element, `rear_` the newest; `size_`
+  tracks the count; copies are `= delete`.
+- **Operations:** `enqueue` (at `rear_`) / `dequeue` (at `front_`) — both **O(1)**
+  because of the tail pointer.
+- **Role:** ordered feed of test inputs / events; its capacity arithmetic frames
+  A5 (integer overflow to undersized allocation).
 
-### 3.2 `CallStack::push_frame(frame)` & `pop_frame(out_frame)`
-```text
-FUNCTION push_frame(frame):
-    node <- NEW CallStackNode(frame, next = top_)
-    top_ <- node
-    size_ <- size_ + 1
-    push_count_ <- push_count_ + 1
-END FUNCTION
+## 5. `AttackTree` — N-ary (general) tree
 
-FUNCTION pop_frame(out_frame):
-    IF top_ == NULL THEN
-        RETURN false
-    END IF
-    doomed <- top_
-    out_frame <- doomed.frame
-    top_ <- doomed.next
-    DELETE doomed
-    size_ <- size_ - 1
-    pop_count_ <- pop_count_ + 1
-    RETURN true
-END FUNCTION
-```
+- **Invariant:** each node owns its children via `unique_ptr`, so the tree frees
+  itself and cannot be copied by accident; any node may have any number of
+  children (not a binary tree).
+- **Operations:** `node_count` / `leaf_count` / `depth` — **O(n)** depth-first
+  walks; `render` — O(n) pretty-print.
+- **Role:** models the attack surface (process → memory region → weakness class);
+  the same tree printed by menu option 5 and documented in the threat model.
 
-### 3.3 `SnapshotList::step_forward()` & `find_first_corruption()`
-```text
-FUNCTION step_forward():
-    IF cursor_ == NULL OR cursor_.next == NULL THEN
-        RETURN false
-    END IF
-    cursor_ <- cursor_.next
-    traversal_ops_ <- traversal_ops_ + 1
-    RETURN true
-END FUNCTION
+## Complexity summary
 
-FUNCTION find_first_corruption():
-    cur <- head_
-    WHILE cur != NULL DO
-        traversal_ops_ <- traversal_ops_ + 1
-        IF cur.data.is_corrupted() THEN
-            cursor_ <- cur
-            RETURN address of cur.data
-        END IF
-        cur <- cur.next
-    END WHILE
-    RETURN NULL
-END FUNCTION
-```
-
-### 3.4 `ExecQueue<T>::enqueue(item)` & `dequeue(out_item)`
-```text
-FUNCTION enqueue(item):
-    node <- NEW QueueNode(item, next = NULL)
-    IF rear_ == NULL THEN
-        front_ <- node
-        rear_ <- node
-    ELSE
-        rear_.next <- node
-        rear_ <- node
-    END IF
-    size_ <- size_ + 1
-    total_enqueued_ <- total_enqueued_ + 1
-END FUNCTION
-
-FUNCTION dequeue(out_item):
-    IF front_ == NULL THEN
-        RETURN false
-    END IF
-    doomed <- front_
-    out_item <- doomed.data
-    front_ <- doomed.next
-    IF front_ == NULL THEN
-        rear_ <- NULL
-    END IF
-    DELETE doomed
-    size_ <- size_ - 1
-    total_dequeued_ <- total_dequeued_ + 1
-    RETURN true
-END FUNCTION
-```
-
----
-
-## 4. Formal Time & Space Complexity Derivations
-
-| Data Structure | Operation | Time | Space | Derivation Summary |
-|---|---|---|---|---|
-| `FixedArray<T, N>` | `write_checked`, `at_checked`, `write_unchecked` | `O(1)` | `O(N)` | Direct base-plus-offset address calculation (`data_ + index`) with one constant-time comparison (`index >= N`). |
-| `FixedArray<T, N>` | `to_bytes` | `O(N)` | `O(N)` | Allocates and copies `N * sizeof(T)` contiguous bytes linearly. |
-| `CallStack` | `push_frame`, `pop_frame`, `peek` | `O(1)` | `O(d)` | Single pointer dereference/update at `top_` for stack depth `d`; no traversal or resizing. |
-| `SnapshotList` | `append`, `step_forward`, `step_backward` | `O(1)` | `O(n)` | Maintains direct `tail_` and `cursor_` pointers with bidirectional `prev`/`next` links across `n` snapshots. |
-| `SnapshotList` | `find_first_corruption` | `O(n)` | `O(1)` aux | Worst case visits all `n` nodes sequentially from `head_` when no corruption exists or corruption is at `tail_`. |
-| `ExecQueue<T>` | `enqueue`, `dequeue`, `front`, `rear` | `O(1)` | `O(n)` | `rear_` allows constant-time tail insertion; `front_` allows constant-time head removal. |
-
----
-
-## 5. Edge-Case Test Matrix (`tests/test_dsa.cpp`)
-
-| Test Function | Edge Cases Verified | Expected Assertions |
-|---|---|---|
-| `test_fixed_array` | Indices `0`, `N - 1`, `N`, `N + 5`; `at_checked(N)`; `bounds_checks()`; `write_unchecked()` | Valid boundaries succeed; `>= N` rejected (`false`) or throws `out_of_range`; exact `bounds_checks() == 7`; raw storage reflects unchecked write. |
-| `test_call_stack` | Empty `pop_frame`/`peek`; single-frame push/pop; 3-frame LIFO order | Empty operations return `false`/`nullptr` safely; LIFO pop sequence matches reverse push order; the top frame's saved return address is correct. |
-| `test_snapshot_list` | Empty list steps & scan; 1-node steps; 2-node clean bidirectional traversal; 2 corrupted nodes | Empty/single-node steps return `false`; clean list returns `nullptr`; multi-corruption scan stops at first bad node (`test_id == 3`). |
-| `test_exec_queue` | Empty `dequeue`/`front`/`rear`; single-item cycle (`front == rear`); second full 3-item FIFO cycle | Empty operations return `false`/`nullptr`; `front`/`rear` reset cleanly on empty; strict FIFO order and accurate cumulative counters (`4`). |
+| Structure | Insert | Access / step | Search | Notes |
+|-----------|--------|---------------|--------|-------|
+| `FixedArray<T,N>` | O(1) | O(1) indexed | O(n) | bounds-checked write is the fix |
+| `CallStack` | O(1) push | O(1) peek | — | single `top_` pointer |
+| `SnapshotList` | O(1) append | O(1) step | O(n) scan | doubly-linked |
+| `ExecQueue<T>` | O(1) enqueue | O(1) dequeue | — | `front_` + `rear_` pointers |
+| `AttackTree` | O(1) add child | O(n) walk | O(n) | N-ary, `unique_ptr` ownership |

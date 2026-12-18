@@ -1,48 +1,86 @@
-# Architecture Notes — StackFlow DSA Lab
+# Architecture
 
-## 1. How a Buffer Overflow Corrupts Memory
-
-Local variables of a function live together in that function's **stack frame**. In `targets/vuln_stack.cpp` the layout is:
+The lab is layered so that the data structures, the attack scenarios, and the
+driver are independent and testable in isolation.
 
 ```
-low address                                   high address
-[ buffer[16] ][ auth_flag (4B) ][ canary_guard (4B) ] ...
+          +---------------------------+
+          |         main.cpp          |   interactive menu / driver
+          +-------------+-------------+
+                        |
+         +--------------v--------------+
+         |   Vulnerability interface   |   run_vulnerable / run_hardened
+         |   (core/Vulnerability.hpp)  |   info / mitigation
+         +------+---------------+------+
+                |               |
+    +-----------v--+        +---v-------------------+
+    |  attacks/*   |        |   core primitives     |
+    |  7 scenarios |  use   |  GuardedFrame<Cap>    |
+    +-----------+--+------->|  InstrumentedAllocator|
+                |          |  Telemetry            |
+         +------v------+   +-----------+-----------+
+         |   dsa/*     |               |
+         | FixedArray  |<--------------+
+         | CallStack   |
+         | SnapshotList|
+         | ExecQueue   |
+         | AttackTree  |
+         +-------------+
 ```
 
-Two directions matter here:
+## Layers
 
-1. **The stack as a whole grows downward** (toward lower addresses) each time a function is called.
-2. **A single array is written upward** (toward higher addresses): `buffer[0]`, then `buffer[1]`, ... That is just how array indexing works.
+- **Data structures (`dsa/`)** — five containers with no dependency on the attack
+  layer. `FixedArray` and `AttackTree` are header-only; the rest separate
+  declaration (`include/dsa`) from definition (`src/dsa`). They know nothing about
+  security; they just enforce their own invariants.
 
-So when the code copies an input longer than 16 bytes into `buffer` **with no size check**, it keeps writing *past* `buffer[15]` into whatever comes next in memory:
+- **Core primitives (`core/`)**
+  - `Vulnerability` — the abstract interface every scenario implements.
+  - `GuardedFrame<Cap>` — a self-contained model of a stack frame
+    (`buffer | auth_flag | canary | saved_ret`) used to demonstrate spatial and
+    control-flow corruption deterministically, without touching the real stack.
+  - `InstrumentedAllocator` — a shadow heap that tracks each block's size and
+    liveness, so temporal-safety bugs are detected deterministically.
+  - `Telemetry` — a single process-wide counter block (Meyers singleton).
 
-- bytes 17–20 land on `auth_flag` (it changes from `0x00000000` to `0x41414141`),
-- bytes 21–24 land on `canary_guard` (from `0xCAFEBABE` to `0x41414141`).
+- **Attack scenarios (`attacks/`)** — one translation unit per weakness. Each is a
+  `Vulnerability` subclass with a vulnerable path, a hardened path, static
+  `VulnInfo` (id, CWE, category, severity, structure), and a one-line mitigation.
+  `Registry.cpp` builds the ordered catalogue and defines the enum-to-string
+  helpers.
 
-That is the whole point: an unchecked copy overwrites **whatever happens to sit next to the buffer**, not just the buffer itself.
+- **Driver (`main.cpp`)** — a menu that lists the catalogue, runs one or all
+  scenarios, walks the data structures, prints the attack-surface tree, and shows
+  telemetry.
 
-`targets/fixed_stack.cpp` stores its buffer in a `FixedArray<char, 16>` and copies the input with `write_checked(i, c)`, which refuses any write where `i >= 16`. That single `O(1)` check stops the overflow before it can touch `auth_flag`.
+## Data flow of one scenario
 
----
+```
+make_attack_catalogue()  ->  vector<unique_ptr<Vulnerability>>
+                             |
+driver picks one  --------->  v.run_vulnerable()  -> AttackResult { breached, verdict, log, hexdump }
+                             v.run_hardened()    -> AttackResult { breached=false, "BLOCKED", ... }
+                             |
+                             telemetry counters updated, result printed
+```
 
-## 2. Running the Demo Safely (in one process)
+## Adding a weakness
 
-Both routines run **in-process** — no child processes, no exploitation:
+1. Declare a `Vulnerability` subclass in `include/attacks/Attacks.hpp`.
+2. Implement `info()`, `run_vulnerable()`, `run_hardened()`, `mitigation()` in a
+   new `src/attacks/<Name>.cpp`.
+3. Add one `make_unique<...>()` line to `make_attack_catalogue()` in `Registry.cpp`.
+4. Add the source to `ATTACK_SRCS` in the `Makefile` and, if it has genuine UB, a
+   matching `poc/<name>.c`.
 
-- `run_vuln_frame(payload)` builds a small struct (`buffer[16]`, `auth_flag`, `canary_guard`, plus spare headroom), copies the input into the buffer with no bounds check, then reads back the two fields and reports what was overwritten.
-- `run_fixed_frame(payload)` does the same job but copies through `FixedArray<char, 16>::write_checked`, so any write at index `>= 16` is rejected and the surrounding fields stay intact.
+The unit tests iterate the whole catalogue, so a new scenario is covered
+automatically by the "vulnerable breaches, hardened blocks" invariant.
 
-Both return a `FrameSnapshot` (addresses, values, raw bytes, and a status such as `INTACT`, `AUTH_BYPASSED`, `OVERFLOW_CORRUPTED`, or `BLOCKED_BY_BOUNDS_CHECK`). The demo inputs are deliberately kept well within the struct's total size, so the overflow is real and visible but **can never run off the end or crash the lab**.
+## Safety model
 
-The main program (`src/main.cpp`) queues the inputs with `ExecQueue`, records each result in the `SnapshotList`, and hands them to the `Visualizer` to draw.
-
----
-
-## 3. The Four Data Structures (`include/dsa`, `src/dsa`)
-
-All four are written from scratch — no STL container adapters.
-
-- **`FixedArray<T, N>`** — a fixed-size array `T data_[N]`. `write_checked()` / `at_checked()` test `index < N` in `O(1)` before touching memory, while `write_unchecked()` and `raw_ptr()` are kept to show what unchecked C-style indexing looks like.
-- **`CallStack`** — a singly-linked LIFO stack of `StackFrame` records (function name and a few fields for display). `push_frame`, `pop_frame`, and `peek` are all `O(1)`.
-- **`SnapshotList`** — a doubly-linked list with `head_`, `tail_`, and a `cursor_`. The `prev`/`next` links make `step_forward()` and `step_backward()` both `O(1)`. Copy operations are deleted and the destructor frees every node, so the raw pointers cannot cause a double-free.
-- **`ExecQueue<T>`** — a template FIFO queue that keeps both a `front_` and a `rear_` pointer, giving `O(1)` enqueue and dequeue. It is instantiated for `TestPayload` and `InstructionEvent`.
+The interactive lab is deterministic and never executes real undefined behaviour:
+spatial corruption is confined to a `GuardedFrame` object's own bytes, and
+temporal bugs are detected through the allocator's shadow records rather than by
+dereferencing freed memory. The genuine UB lives only in `poc/`, which is compiled
+under AddressSanitizer / UBSan and expected to abort.

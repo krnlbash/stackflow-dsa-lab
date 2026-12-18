@@ -1,4 +1,4 @@
-name: Build and Test StackFlow DSA Lab
+name: StackFlow Security Lab CI
 
 on:
   push:
@@ -8,22 +8,47 @@ on:
 
 jobs:
   build-and-test:
+    name: build + test (${{ matrix.cxx }})
     runs-on: ubuntu-latest
-
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [ g++, clang++ ]
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install build dependencies
+      - uses: actions/checkout@v4
+      - name: Install toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y g++ make
+          sudo apt-get install -y g++ clang make
+      - name: Build (${{ matrix.cxx }})
+        run: make all CXX=${{ matrix.cxx }}
+      - name: Unit tests
+        run: make test CXX=${{ matrix.cxx }}
+      - name: Lab smoke test (run all scenarios, then exit)
+        run: printf "2\n0\n" | ./bin/stackflow_lab
 
-      - name: Build
-        run: make all
-
-      - name: Run DSA unit tests
-        run: make test
-
-      - name: Non-interactive lab smoke test
-        run: printf "1\n0\n" | ./bin/dsa_lab
+  sanitizers:
+    name: sanitizer proofs (ASan + UBSan)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang make
+      - name: Build proof-of-concept exploits under sanitizers
+        run: make asan CC=clang
+      - name: Each PoC must trip a sanitizer (non-zero exit = proof)
+        run: |
+          set -e
+          export ASAN_OPTIONS=exitcode=99 UBSAN_OPTIONS=halt_on_error=1
+          fail=0
+          for b in bin/poc_*; do
+            if "$b" >/dev/null 2>&1; then
+              echo "UNEXPECTED: $b exited cleanly (sanitizer did not fire)"
+              fail=1
+            else
+              echo "ok: $b tripped a sanitizer as expected"
+            fi
+          done
+          exit $fail

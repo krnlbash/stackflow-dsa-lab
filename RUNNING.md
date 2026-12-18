@@ -1,74 +1,46 @@
-# Running the Lab — Quick Reference Card
+# Running the Lab — Quick Reference
 
-A one-page cheat sheet for the demo. For the full presentation plan, see [docs/VIVA_GUIDE.md](docs/VIVA_GUIDE.md).
+Plain C++17. Builds with `g++` or `clang++` on Linux, or MinGW `g++` on Windows.
 
-> Plain C++17 — builds with `g++` on Linux, or MinGW `g++` on Windows. No special tools needed.
-
----
-
-## 1. One-time setup
+## Build and run
 
 ```bash
-# Tools (most Linux systems already have these)
-sudo apt update && sudo apt install -y g++ make
-
-# Get the code
-git clone https://github.com/krnlbash/stackflow-dsa-lab.git
-cd stackflow-dsa-lab
+make            # build bin/stackflow_lab and bin/test_suite
+make test       # run the unit tests (expect ALL TESTS PASSED)
+make run        # launch the interactive lab
+make asan       # build the sanitizer proof-of-concepts (Linux)
 ```
 
-## 2. Build, test, run
+Windows (MinGW-w64), no make required:
 
 ```bash
-make all     # build into bin/
-make test    # run the 4 data-structure unit tests  -> expect 4x [PASS]
-make run     # launch the interactive lab  (or: ./bin/dsa_lab)
+g++ -std=c++17 -O2 -Wall -Wextra -Iinclude src/main.cpp src/dsa/*.cpp src/attacks/*.cpp -o stackflow_lab.exe
 ```
 
-Everything runs in one process, so nothing can crash the lab.
+## Menu
 
----
+```
+[1] Attack catalogue       list the 7 weaknesses with CWE, severity, structure
+[2] Run all scenarios      every attack, vulnerable vs hardened, + summary
+[3] Run a single scenario  pick one by number (1-7)
+[4] Data-structure walk    the 5 structures and their operations
+[5] Attack surface tree    the N-ary tree of the attack surface
+[6] Telemetry table        counters gathered so far
+[0] Exit
+```
 
-## Menu map
+## Non-interactive (what CI runs)
 
-| Key | What it does | Use it to show |
-|-----|--------------|----------------|
-| `4` | Pure data-structure walkthrough | All four structures on their own — **best place to start** |
-| `2` | Buffer overflow demo | The overflow progression, unchecked vs bounds-checked |
-| `3` | Snapshot history browser | Doubly-linked list cursor (`n`/`p`/`f`/`r`/`q`) |
-| `5` | Telemetry table | Live op counts + Big-O for all four structures |
-| `1` | Full demo (overflow + telemetry) | One-shot run of the whole thing |
-| `0` | Exit | |
+```bash
+printf "2\n0\n" | ./bin/stackflow_lab   # run every scenario, then exit
+```
 
-**Snapshot browser keys:** `n` next · `p` prev · `f` first corruption · `r` reset · `q` back.
+## Sanitizer proofs
 
----
+```bash
+make asan CC=clang
+ASAN_OPTIONS=exitcode=99 ./bin/poc_use_after_free   # aborts: the bug is real
+```
 
-## What option `2` should show (sanity check)
-
-| Input | unchecked copy (`vuln_stack`) | bounds-checked (`fixed_stack`) |
-|-------|-------------------------------|--------------------------------|
-| 9B / 15B | `INTACT` (fits in the 16-byte buffer) | `INTACT` |
-| **20B** | `auth_flag` overwritten (`AUTH_BYPASSED`) | `BLOCKED_BY_BOUNDS_CHECK` |
-| **24B** | `canary_guard` also overwritten (`OVERFLOW_CORRUPTED`) | `BLOCKED_BY_BOUNDS_CHECK` |
-
-The bounds check blocks every oversized write at or past index 16.
-
----
-
-## Suggested 4-person split (≈12–14 min)
-
-1. **Person 1 (Abdullah)** — framing + `make test` + option `4` (`FixedArray`), then option `2`: the **buffer-overflow demo** (`FixedArray` is the fix).
-2. **Person 2 (Sanan)** — option `4` (`CallStack`: LIFO, `O(1)` push/pop) + a word on the build/tests.
-3. **Person 3 (Salman)** — option `4` (`SnapshotList`: doubly-linked) + option `3` (history browser).
-4. **Person 4 (Faizan)** — option `4` (`ExecQueue`: FIFO) + option `5` (telemetry) + wrap-up.
-
-Everyone should be able to explain all four structures and their Big-O — that is the core of a DSA viva.
-
----
-
-## If something goes wrong
-
-- `make: command not found` -> `sudo apt install -y make` (or compile directly with `g++`, see the README).
-- No `bin/` after `make all` -> run from the repo root (`cd stackflow-dsa-lab`).
-- Windows: use the direct `g++` commands in the README's Quick Start.
+Each `poc/*.c` is intentionally buggy and is expected to trip AddressSanitizer or
+UBSan. A clean exit would mean the sanitizer did not fire.

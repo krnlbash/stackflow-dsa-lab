@@ -67,6 +67,7 @@ void ExecQueue<T>::clear() {
 }
 
 // Explicit template instantiations for linker symbol resolution.
+template class ExecQueue<int>;
 template class ExecQueue<TestPayload>;
 template class ExecQueue<InstructionEvent>;
 

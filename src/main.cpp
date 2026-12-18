@@ -1,216 +1,221 @@
+// StackFlow Security Lab - interactive driver.
+//
+// A from-scratch memory-safety teaching lab: seven classic vulnerability
+// classes, each with a deliberately vulnerable and a hardened implementation,
+// built on five hand-written data structures (FixedArray, CallStack,
+// SnapshotList, ExecQueue, AttackTree).
+#include <iostream>
+#include <limits>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
 #include "common.hpp"
-#include "core/OverflowDemo.hpp"
-#include "core/Visualizer.hpp"
+#include "core/Telemetry.hpp"
+#include "core/Vulnerability.hpp"
+#include "dsa/AttackTree.hpp"
 #include "dsa/CallStack.hpp"
 #include "dsa/ExecQueue.hpp"
 #include "dsa/FixedArray.hpp"
 #include "dsa/SnapshotList.hpp"
 
-#include <cctype>
-#include <iostream>
-#include <string>
-#include <utility>
-#include <vector>
-
-using namespace std;
 using namespace stackflow;
 
 namespace {
 
-// Holds one instance of every data structure the lab uses, so that menu
-// options can share the same state (e.g. snapshots recorded in the overflow
-// demo can be browsed later).
-struct LabState {
-    FixedArray<char, 16> validator_buf;
-    CallStack call_stack;
-    SnapshotList snapshots;
-    ExecQueue<TestPayload> payload_queue;
-    int next_test_id = 1;
-};
+const char* kLine =
+    "--------------------------------------------------------------------------------";
 
-// Reads one line from stdin and trims surrounding whitespace.
-string read_line_trimmed() {
-    string line;
-    if (!getline(cin, line)) {
-        return "";
-    }
-    while (!line.empty() && isspace(static_cast<unsigned char>(line.back()))) {
-        line.pop_back();
-    }
-    size_t start = 0;
-    while (start < line.size() && isspace(static_cast<unsigned char>(line[start]))) {
-        ++start;
-    }
-    return line.substr(start);
+void banner_row(const std::string& text, int width) {
+    std::string pad = (static_cast<int>(text.size()) < width)
+                          ? std::string(width - static_cast<int>(text.size()), ' ')
+                          : std::string();
+    std::cout << "|  " << text << pad << "|\n";
 }
 
-// Gathers live operation counters from every data structure for the telemetry table.
-DsaTelemetryStats collect_stats(const LabState& state) {
-    DsaTelemetryStats stats;
-    stats.fixed_array_bounds_checks = state.validator_buf.bounds_checks();
-    stats.fixed_array_writes = state.validator_buf.writes_performed();
-    stats.call_stack_pushes = state.call_stack.push_count();
-    stats.call_stack_pops = state.call_stack.pop_count();
-    stats.call_stack_depth = state.call_stack.size();
-    stats.snapshot_count = state.snapshots.size();
-    stats.snapshot_traversals = state.snapshots.traversal_ops();
-    stats.payload_enqueued = state.payload_queue.total_enqueued();
-    stats.payload_dequeued = state.payload_queue.total_dequeued();
-    return stats;
+void banner() {
+    const int width = 78;
+    std::cout << "\n+" << std::string(width, '-') << "+\n";
+    banner_row("STACKFLOW SECURITY LAB", width - 2);
+    banner_row("Seven memory-safety attacks, vulnerable vs hardened, on five data structures",
+               width - 2);
+    std::cout << "+" << std::string(width, '-') << "+\n";
 }
 
-// The main demo: feed a series of increasingly long inputs to the unsafe copy
-// and the bounds-checked copy, and compare what happens. Everything runs
-// in-process; no exploit is performed and nothing can crash the lab.
-void run_overflow_demo(LabState& state) {
-    cout << "\n>>> BUFFER OVERFLOW DEMO  (unchecked copy vs bounds-checked copy)\n";
+void print_result(const char* tag, const AttackResult& r) {
+    std::cout << "    " << tag << "  -> " << r.verdict << "\n";
+    for (const auto& l : r.log) std::cout << "      " << l << "\n";
+    for (const auto& h : r.hexdump) std::cout << "        | " << h << "\n";
+}
 
-    // Model the call path using the CallStack (LIFO). This just shows which
-    // functions are active when the overflow happens.
-    state.call_stack.clear();
-    StackFrame main_frame{"main", 0, 0, 0, 0};
-    StackFrame run_frame{"run_frame", 0, 0, 0, 16};
-    state.call_stack.push_frame(main_frame);
-    state.call_stack.push_frame(run_frame);
+// Runs one scenario once and returns {attack succeeded on vuln, attack blocked on hardened}.
+std::pair<bool, bool> run_one(Vulnerability& v) {
+    const VulnInfo in = v.info();
+    std::cout << "\n[" << in.id << "] " << in.name << "   (" << in.cwe << ", "
+              << severity_name(in.severity) << ")\n";
+    std::cout << "    category : " << category_name(in.category) << "\n";
+    std::cout << "    structure: " << in.structure << "\n";
+    std::cout << "    " << in.summary << "\n";
 
-    cout << "\n  Call path of the demo (modelled with the CallStack):";
-    Visualizer::render_call_stack(state.call_stack);
+    AttackResult vuln = v.run_vulnerable();
+    AttackResult safe = v.run_hardened();
+    ++Telemetry::instance().scenarios_run;
 
-    // Queue the escalating test inputs in FIFO order.
-    const vector<pair<string, string>> cases = {
-        {"Benign 9B input", "HELLO_DSA"},
-        {"Boundary 15B input", string(15, 'B')},
-        {"20B overflow (auth_flag overwritten)", string(20, 'A')},
-        {"24B overflow (auth_flag + canary_guard)", string(24, 'A')},
-    };
+    print_result("VULNERABLE", vuln);
+    print_result("HARDENED  ", safe);
+    std::cout << "    mitigation: " << v.mitigation() << "\n";
+    return {vuln.breached, !safe.breached};
+}
 
-    for (const auto& c : cases) {
-        TestPayload p;
-        p.id = state.next_test_id++;
-        p.label = c.first;
-        p.data = c.second;
-        p.is_hex_mode = false;
-        state.payload_queue.enqueue(p);
-    }
-
-    TestPayload current_payload;
-    while (state.payload_queue.dequeue(current_payload)) {
-        cout << "\n--------------------------------------------------------------------------------\n";
-        cout << "[Payload #" << current_payload.id << "] " << current_payload.label
-             << " (" << current_payload.data.size() << " bytes)\n";
-
-        // Pre-check the input with FixedArray<char, 16> to show O(1) bounds checking.
-        bool local_ok = true;
-        for (size_t j = 0; j < current_payload.data.size(); ++j) {
-            if (!state.validator_buf.write_checked(j, current_payload.data[j])) {
-                local_ok = false;
-                break;
-            }
-        }
-        cout << "  FixedArray<char, 16> pre-check: "
-             << (local_ok ? "ALLOWED" : "REJECTED (index >= 16)")
-             << " | cumulative bounds_checks=" << state.validator_buf.bounds_checks()
-             << "\n";
-
-        FrameSnapshot vuln_snap = run_vuln_frame(current_payload);
-        state.snapshots.append(vuln_snap);
-        Visualizer::render_frame_snapshot(vuln_snap);
-
-        FrameSnapshot fixed_snap = run_fixed_frame(current_payload);
-        state.snapshots.append(fixed_snap);
-        Visualizer::render_frame_snapshot(fixed_snap);
+void show_catalogue(const std::vector<std::unique_ptr<Vulnerability>>& cat) {
+    std::cout << "\n==================== ATTACK CATALOGUE ====================\n";
+    std::cout << "  ID  CWE       Severity  Category                  Weakness\n";
+    std::cout << "  " << std::string(76, '-') << "\n";
+    for (const auto& v : cat) {
+        VulnInfo in = v->info();
+        std::string sev = severity_name(in.severity);
+        std::string cwe = in.cwe;
+        std::string cat = category_name(in.category);
+        cwe.resize(9, ' ');
+        sev.resize(9, ' ');
+        cat.resize(25, ' ');
+        std::cout << "  " << in.id << "  " << cwe << " " << sev << " " << cat
+                  << " " << in.name << "\n";
     }
 }
 
-// Interactive browser over recorded snapshots, driven by the doubly-linked list cursor.
-void run_snapshot_browser(LabState& state) {
-    if (state.snapshots.empty()) {
-        cout << "\n  SnapshotList is currently empty. Run the overflow demo (Option 1 or 2) first.\n";
+void run_all(const std::vector<std::unique_ptr<Vulnerability>>& cat) {
+    std::cout << "\n==================== RUNNING ALL SCENARIOS ====================\n";
+    int breached = 0, blocked = 0;
+    for (const auto& v : cat) {
+        std::pair<bool, bool> res = run_one(*v);
+        if (res.first) ++breached;
+        if (res.second) ++blocked;
+    }
+    std::cout << "\n" << kLine << "\n";
+    std::cout << "SUMMARY: " << cat.size() << " weakness classes\n";
+    std::cout << "  vulnerable build: " << breached << "/" << cat.size()
+              << " attacks succeeded (as expected)\n";
+    std::cout << "  hardened build  : " << blocked << "/" << cat.size()
+              << " attacks blocked (as expected)\n";
+    std::cout << kLine << "\n";
+}
+
+void run_single(const std::vector<std::unique_ptr<Vulnerability>>& cat) {
+    std::cout << "\nEnter scenario number (1-" << cat.size() << "): ";
+    std::size_t pick = 0;
+    if (!(std::cin >> pick) || pick < 1 || pick > cat.size()) {
+        std::cin.clear();
+        std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+        std::cout << "  invalid selection.\n";
         return;
     }
-
-    state.snapshots.reset_cursor();
-    while (true) {
-        const FrameSnapshot* cur = state.snapshots.current();
-        if (cur != nullptr) {
-            cout << "\n  [Snapshot Cursor: " << state.snapshots.cursor_index()
-                 << " / " << state.snapshots.size() << "]";
-            Visualizer::render_frame_snapshot(*cur);
-        }
-
-        cout << "\n  Browser Controls: [n] Next | [p] Prev | [f] First Corruption | [r] Reset | [q] Back\n"
-             << "  Command> ";
-        const string cmd = read_line_trimmed();
-        if (cmd.empty() || cmd == "q" || cmd == "Q") {
-            break;
-        }
-        if (cmd == "n" || cmd == "N") {
-            if (!state.snapshots.step_forward()) {
-                cout << "  (Already at newest snapshot)\n";
-            }
-        } else if (cmd == "p" || cmd == "P") {
-            if (!state.snapshots.step_backward()) {
-                cout << "  (Already at oldest snapshot)\n";
-            }
-        } else if (cmd == "f" || cmd == "F") {
-            if (state.snapshots.find_first_corruption() == nullptr) {
-                cout << "  (No corrupted snapshots found in list)\n";
-            } else {
-                cout << "  (Jumped to first corrupted frame)\n";
-            }
-        } else if (cmd == "r" || cmd == "R") {
-            state.snapshots.reset_cursor();
-        } else {
-            cout << "  Unknown browser command.\n";
-        }
-    }
+    run_one(*cat[pick - 1]);
 }
 
-void print_menu() {
-    cout << "\n==================== MAIN MENU ====================\n"
-         << "  [1] Run Full Demo (Buffer Overflow + Telemetry for all 4 structures)\n"
-         << "  [2] Buffer Overflow Demo (unchecked copy vs bounds-checked copy)\n"
-         << "  [3] Snapshot History Browser (Doubly-Linked List cursor)\n"
-         << "  [4] Pure Data-Structure Walkthrough (all 4 structures)\n"
-         << "  [5] View Data-Structure Operations Telemetry Table\n"
-         << "  [0] Exit\n"
-         << "Select option> ";
+void dsa_walkthrough() {
+    std::cout << "\n==================== DATA STRUCTURE WALKTHROUGH ====================\n";
+
+    // 1) FixedArray - O(1) bounds-checked write.
+    FixedArray<int, 8> arr;
+    arr.write_checked(0, 10);
+    arr.write_checked(3, 40);
+    bool rej = !arr.write_checked(99, 7);
+    std::cout << "\n1) FixedArray<int,8>  (contiguous, O(1) indexed access)\n";
+    std::cout << "   wrote index 0 and 3; index 99 rejected = " << (rej ? "yes" : "no")
+              << "; bounds checks = " << arr.bounds_checks() << "\n";
+
+    // 2) CallStack - LIFO O(1).
+    CallStack cs;
+    StackFrame f1; f1.function_name = "main";
+    StackFrame f2; f2.function_name = "parse_request";
+    cs.push_frame(f1); cs.push_frame(f2);
+    std::cout << "2) CallStack  (linked LIFO, O(1) push/pop)\n";
+    std::cout << "   depth = " << cs.size() << ", top = "
+              << (cs.peek() ? cs.peek()->function_name : "-") << "\n";
+
+    // 3) SnapshotList - doubly-linked, O(1) step.
+    SnapshotList hist;
+    for (int i = 1; i <= 3; ++i) {
+        FrameSnapshot s; s.test_id = i; s.status = (i == 2 ? "AUTH_BYPASSED" : "INTACT");
+        hist.append(s);
+    }
+    const FrameSnapshot* bad = hist.find_first_corruption();
+    std::cout << "3) SnapshotList  (doubly-linked, O(1) step, O(n) scan)\n";
+    std::cout << "   size = " << hist.size() << ", first corruption at test #"
+              << (bad ? bad->test_id : 0) << "\n";
+
+    // 4) ExecQueue - FIFO O(1).
+    ExecQueue<int> q;
+    q.enqueue(1); q.enqueue(2); q.enqueue(3);
+    int out = 0; q.dequeue(out);
+    std::cout << "4) ExecQueue<int>  (linked FIFO, O(1) enqueue/dequeue)\n";
+    std::cout << "   enqueued 3, dequeued " << out << ", remaining = " << q.size() << "\n";
+
+    // 5) AttackTree - N-ary tree.
+    AttackTree tree;
+    std::cout << "5) AttackTree  (N-ary tree of the attack surface)\n";
+    std::cout << "   nodes = " << tree.node_count() << ", leaves = " << tree.leaf_count()
+              << ", depth = " << tree.depth() << "\n";
+}
+
+void show_tree() {
+    std::cout << "\n==================== ATTACK SURFACE TREE ====================\n";
+    AttackTree tree;
+    for (const auto& line : tree.render()) std::cout << "  " << line << "\n";
+    std::cout << "\n  " << tree.node_count() << " nodes, " << tree.leaf_count()
+              << " weakness classes, depth " << tree.depth() << ".\n";
+}
+
+void show_telemetry() {
+    const Telemetry& t = Telemetry::instance();
+    std::cout << "\n==================== TELEMETRY ====================\n";
+    std::cout << "  scenarios run .............. " << t.scenarios_run << "\n";
+    std::cout << "  attacks succeeded (vuln) ... " << t.attacks_succeeded << "\n";
+    std::cout << "  attacks blocked (hardened) . " << t.attacks_blocked << "\n";
+    std::cout << "  FixedArray bounds checks ... " << t.bounds_checks << "\n";
+    std::cout << "  out-of-bounds writes refused " << t.writes_blocked << "\n";
+    std::cout << "  allocations / frees ........ " << t.allocations << " / " << t.frees << "\n";
+    std::cout << "  use-after-free caught ...... " << t.use_after_free_caught << "\n";
+    std::cout << "  double free caught ......... " << t.double_free_caught << "\n";
+    std::cout << "  integer overflow caught .... " << t.integer_overflows_caught << "\n";
+    std::cout << "  format strings rejected .... " << t.format_strings_rejected << "\n";
+    std::cout << "  stack canaries tripped ..... " << t.canaries_tripped << "\n";
+}
+
+void menu() {
+    std::cout << "\n==================== MAIN MENU ====================\n"
+              << "  [1] Attack catalogue (CWE, severity, data structure)\n"
+              << "  [2] Run all scenarios (vulnerable vs hardened)\n"
+              << "  [3] Run a single scenario\n"
+              << "  [4] Data-structure walkthrough (5 structures)\n"
+              << "  [5] Attack surface tree (N-ary tree)\n"
+              << "  [6] Telemetry table\n"
+              << "  [0] Exit\n"
+              << "Select option> ";
 }
 
 }  // namespace
 
 int main() {
-    LabState state;
-    Visualizer::print_banner();
+    auto catalogue = make_attack_catalogue();
+    banner();
 
+    int choice = -1;
     while (true) {
-        print_menu();
-        if (!cin.good()) {
-            break;
-        }
-        const string choice = read_line_trimmed();
-        if (choice.empty() && cin.eof()) {
-            break;
-        }
-
-        if (choice == "0") {
-            cout << "Exiting StackFlow DSA Lab.\n";
-            break;
-        } else if (choice == "1") {
-            run_overflow_demo(state);
-            Visualizer::render_dsa_telemetry(collect_stats(state));
-        } else if (choice == "2") {
-            run_overflow_demo(state);
-        } else if (choice == "3") {
-            run_snapshot_browser(state);
-        } else if (choice == "4") {
-            Visualizer::run_pure_dsa_walkthrough();
-        } else if (choice == "5") {
-            Visualizer::render_dsa_telemetry(collect_stats(state));
-        } else {
-            cout << "Invalid option. Enter 0-5.\n";
+        menu();
+        if (!(std::cin >> choice)) break;  // EOF or bad input ends the session
+        switch (choice) {
+            case 1: show_catalogue(catalogue); break;
+            case 2: run_all(catalogue); break;
+            case 3: run_single(catalogue); break;
+            case 4: dsa_walkthrough(); break;
+            case 5: show_tree(); break;
+            case 6: show_telemetry(); break;
+            case 0: std::cout << "\nExiting StackFlow Security Lab.\n"; return 0;
+            default: std::cout << "  unknown option.\n"; break;
         }
     }
-
     return 0;
 }
