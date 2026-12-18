@@ -32,6 +32,40 @@ std::string status_cell(bool hit, const char* intact_word) {
                : std::string(ansi::green()) + intact_word + ansi::reset();
 }
 
+// A live memory bar for the 32-byte frame (buffer 0..15, auth 16..19,
+// canary 20..23, saved_ret 24..31), two cells per byte. Written bytes are
+// solid blocks (blue inside the buffer, red once they spill into a neighbour);
+// untouched bytes are light blocks. The red front marches right as n grows.
+void print_memory_bar(std::size_t n) {
+    const std::string indent = "   ";
+    std::cout << indent << ansi::grey() << "[" << ansi::reset();
+    for (std::size_t i = 0; i < 32; ++i) {
+        if (i == 16 || i == 20 || i == 24)
+            std::cout << ansi::grey() << "\u2502" << ansi::reset();
+        const bool written = i < n;
+        const char* col = !written ? ansi::grey() : (i < 16 ? ansi::blue() : ansi::red());
+        const char* glyph = written ? "\u2588\u2588" : "\u2591\u2591";
+        std::cout << col << glyph << ansi::reset();
+    }
+    std::cout << ansi::grey() << "]" << ansi::reset() << "\n";
+
+    std::string lab(74, ' ');
+    auto put = [&](std::size_t col, const std::string& s) {
+        for (std::size_t i = 0; i < s.size() && col + i < lab.size(); ++i) lab[col + i] = s[i];
+    };
+    const std::size_t base = indent.size() + 1;
+    put(base, "buffer[0..15]");
+    put(base + 33, "auth");
+    put(base + 42, "canary");
+    put(base + 51, "saved_ret");
+    while (!lab.empty() && lab.back() == ' ') lab.pop_back();
+    std::cout << ansi::grey() << lab << ansi::reset() << "\n";
+
+    std::cout << indent << ansi::blue() << "\u2588\u2588" << ansi::reset() << " written in buffer    "
+              << ansi::red() << "\u2588\u2588" << ansi::reset() << " overflow    "
+              << ansi::grey() << "\u2591\u2591" << " untouched" << ansi::reset() << "\n";
+}
+
 void show_one(std::size_t n) {
     GuardedFrame<16> frame;
     const std::size_t capped = n > frame.frame_size() ? frame.frame_size() : n;
@@ -40,7 +74,8 @@ void show_one(std::size_t n) {
 
     const std::size_t used = n < 16 ? n : 16;
     std::cout << "\n   You wrote " << n << " bytes of 0x41 ('A') into a 16-byte buffer.\n\n";
-    std::cout << "   region              bytes            status\n";
+    print_memory_bar(n);
+    std::cout << "\n   region              bytes            status\n";
     std::cout << "   ------------------  ---------------  --------------------------\n";
 
     std::cout << "   buffer[0..15]       " ;

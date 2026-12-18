@@ -70,22 +70,17 @@ std::pair<bool, bool> run_one(Vulnerability& v) {
 
 void show_catalogue(const std::vector<std::unique_ptr<Vulnerability>>& cat) {
     section_header("ATTACK CATALOGUE");
-    std::cout << "  " << ansi::bold()
-              << "ID  CWE       Severity  Category                  Weakness"
-              << ansi::reset() << "\n";
-    std::cout << "  " << std::string(76, '-') << "\n";
+    const std::vector<int> w = {2, 7, 8, 45};
+    box_top(w);
+    box_row({"ID", "CWE", "Severity", "Weakness"}, w,
+            {ansi::bold(), ansi::bold(), ansi::bold(), ansi::bold()});
+    box_mid(w);
     for (const auto& v : cat) {
         VulnInfo in = v->info();
-        std::string sev = severity_name(in.severity);
-        std::string cwe = in.cwe;
-        std::string cat = category_name(in.category);
-        cwe.resize(9, ' ');
-        sev.resize(9, ' ');
-        cat.resize(25, ' ');
-        std::cout << "  " << ansi::bold() << in.id << ansi::reset() << "  " << cwe << " "
-                  << severity_color(in.severity) << sev << ansi::reset() << " " << cat
-                  << " " << in.name << "\n";
+        box_row({in.id, in.cwe, severity_name(in.severity), in.name}, w,
+                {ansi::bold(), nullptr, severity_color(in.severity), nullptr});
     }
+    box_bottom(w);
 }
 
 void run_all(const std::vector<std::unique_ptr<Vulnerability>>& cat) {
@@ -166,7 +161,25 @@ void dsa_walkthrough() {
 void show_tree() {
     section_header("ATTACK SURFACE TREE");
     AttackTree tree;
-    for (const auto& line : tree.render()) std::cout << "  " << line << "\n";
+    const char* groupcol = ansi::reset();
+    bool first = true;
+    for (const auto& line : tree.render()) {
+        if (first) {  // root
+            std::cout << "  " << ansi::bold() << ansi::cyan() << line << ansi::reset() << "\n";
+            first = false;
+            continue;
+        }
+        if (line.find("Stack memory") != std::string::npos) groupcol = ansi::blue();
+        else if (line.find("Heap memory") != std::string::npos) groupcol = ansi::cyan();
+        else if (line.find("Untrusted interface") != std::string::npos) groupcol = ansi::yellow();
+
+        std::string body = line, tag;
+        std::size_t br = body.find("  [");  // split off the  [CWE-xxx] tag
+        if (br != std::string::npos) { tag = body.substr(br); body = body.substr(0, br); }
+        std::cout << "  " << groupcol << body << ansi::reset();
+        if (!tag.empty()) std::cout << ansi::grey() << tag << ansi::reset();
+        std::cout << "\n";
+    }
     std::cout << "\n  " << tree.node_count() << " nodes, " << tree.leaf_count()
               << " weakness classes, depth " << tree.depth() << ".\n";
 }
@@ -174,17 +187,31 @@ void show_tree() {
 void show_telemetry() {
     const Telemetry& t = Telemetry::instance();
     section_header("TELEMETRY");
-    std::cout << "  scenarios run .............. " << t.scenarios_run << "\n";
-    std::cout << "  attacks succeeded (vuln) ... " << t.attacks_succeeded << "\n";
-    std::cout << "  attacks blocked (hardened) . " << t.attacks_blocked << "\n";
-    std::cout << "  FixedArray bounds checks ... " << t.bounds_checks << "\n";
-    std::cout << "  out-of-bounds writes refused " << t.writes_blocked << "\n";
-    std::cout << "  allocations / frees ........ " << t.allocations << " / " << t.frees << "\n";
-    std::cout << "  use-after-free caught ...... " << t.use_after_free_caught << "\n";
-    std::cout << "  double free caught ......... " << t.double_free_caught << "\n";
-    std::cout << "  integer overflow caught .... " << t.integer_overflows_caught << "\n";
-    std::cout << "  format strings rejected .... " << t.format_strings_rejected << "\n";
-    std::cout << "  stack canaries tripped ..... " << t.canaries_tripped << "\n";
+    const std::vector<int> w = {30, 6};
+    auto rj = [](unsigned long long v, int width) {
+        std::string s = std::to_string(v);
+        if (static_cast<int>(s.size()) < width) s = std::string(width - s.size(), ' ') + s;
+        return s;
+    };
+    auto row = [&](const char* label, unsigned long long val) {
+        box_row({label, rj(val, w[1])}, w, {nullptr, ansi::cyan()});
+    };
+    box_top(w);
+    box_row({"metric", " count"}, w, {ansi::bold(), ansi::bold()});
+    box_mid(w);
+    row("scenarios run", t.scenarios_run);
+    row("attacks succeeded (vuln)", t.attacks_succeeded);
+    row("attacks blocked (hardened)", t.attacks_blocked);
+    row("FixedArray bounds checks", t.bounds_checks);
+    row("out-of-bounds writes refused", t.writes_blocked);
+    row("allocations", t.allocations);
+    row("frees", t.frees);
+    row("use-after-free caught", t.use_after_free_caught);
+    row("double free caught", t.double_free_caught);
+    row("integer overflow caught", t.integer_overflows_caught);
+    row("format strings rejected", t.format_strings_rejected);
+    row("stack canaries tripped", t.canaries_tripped);
+    box_bottom(w);
 }
 
 void menu() {
